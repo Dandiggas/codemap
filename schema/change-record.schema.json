@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Dandiggas/codemap/schema/change-record.schema.json",
+  "title": "Change record (CodeMap, EST-237)",
+  "description": "One agent code change, written by the agent that made it. Stored in the changed repo at changes/<YYYY-MM-DD>-<ticket>.json. CodeMap's CodeMap page only renders these records; it never writes them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project", "ticket", "title", "date", "status", "review_state", "story", "files", "proof", "review", "questions", "needs_your_eyes"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": 1},
+    "project": {"type": "string", "minLength": 1, "description": "Repo or product name, for example codemap or orders."},
+    "ticket": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$", "description": "Linear id, for example EST-237."},
+    "title": {"type": "string", "minLength": 1, "maxLength": 120},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Date of the change, YYYY-MM-DD (Europe/London)."},
+    "branch": {"type": "string", "minLength": 1},
+    "commits": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"}},
+    "pr": {"type": ["string", "null"], "description": "Pull request URL, or null when the branch is local only."},
+    "author": {"type": "string", "description": "The agent (and model) that wrote the change."},
+    "status": {"enum": ["green", "amber", "red"], "description": "green: proven and reviewed, nothing open. amber: works, with open findings or unverified steps. red: broken or blocked."},
+    "review_state": {"enum": ["waiting", "approved", "merged", "rejected"], "description": "waiting: waiting for the developer's yes. The CodeMap tile counts these."},
+    "project_map": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Reviewed project context. Use public labels and repo-relative evidence only. Do not include private addresses or secrets.",
+      "properties": {
+        "parts": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "icon",
+              "summary",
+              "modules"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 30
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "modules": {
+                "type": "array",
+                "maxItems": 80,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 180
+                }
+              }
+            }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "icon",
+              "summary",
+              "modules",
+              "kind",
+              "location",
+              "source"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "icon": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 30
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "modules": {
+                "type": "array",
+                "maxItems": 80,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 180
+                }
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "location": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            }
+          }
+        },
+        "cost": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "step_routes": {
+      "type": "array", "maxItems": 24,
+      "description": "Optional code review of the route for a plan step. List files in execution order. Each sends label describes the handoff to the next file. Never include request bodies or secrets.",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["plan", "step", "stops"],
+        "properties": {
+          "plan": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"},
+          "step": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"},
+          "stops": {
+            "type": "array", "minItems": 2, "maxItems": 12,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["file", "action", "detail"],
+              "properties": {
+                "file": {"type": "string", "minLength": 1, "maxLength": 240},
+                "action": {"type": "string", "minLength": 1, "maxLength": 84},
+                "detail": {"type": "string", "minLength": 1, "maxLength": 300},
+                "sends": {"type": "string", "minLength": 1, "maxLength": 70}
+              }
+            }
+          }
+        }
+      }
+    },
+    "plan_decisions": {
+      "type": "array", "maxItems": 40,
+      "description": "Optional evidence for Plan. Use the target plan ticket and stable step id, even when this change has a different ticket. Summarise only the relevant decision. Cite the chat date and line or the issue in source. Omit why if unknown. Never copy a full transcript or a secret.",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["plan", "step", "date", "kind", "what", "source"],
+        "properties": {
+          "plan": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"},
+          "step": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"},
+          "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+          "kind": {"enum": ["Requested", "Revised", "Kept", "Dropped", "Parked", "Blocked", "Verified"]},
+          "what": {"type": "string", "minLength": 1, "maxLength": 220},
+          "why": {"type": "string", "minLength": 1, "maxLength": 360},
+          "source": {"type": "string", "minLength": 1, "maxLength": 180},
+          "next_check": {"type": "string", "minLength": 1, "maxLength": 280, "description": "Concrete check for the next agent. Only the latest decision can supply this."},
+          "issue": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"}
+        }
+      }
+    },
+    "story": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["as", "i_can_now", "so_that"],
+      "properties": {
+        "as": {"type": "string", "minLength": 1, "description": "The persona, for example the developer or a CodeMap user."},
+        "i_can_now": {"type": "string", "minLength": 1},
+        "so_that": {"type": "string", "minLength": 1}
+      }
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "change": {"enum": ["added", "modified", "deleted", "renamed"]},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 200, "description": "One line: why this file changed."}
+        }
+      }
+    },
+    "proof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_rule", "items"],
+      "properties": {
+        "evidence_rule": {"type": "string", "minLength": 1, "description": "The line of the project's EVIDENCE.md that this proof meets, quoted."},
+        "evidence_page": {"type": "string", "description": "Path of the EVIDENCE.md used."},
+        "at_commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$", "description": "The short commit HEAD of the record's checkout pointed at when scripts/proof-stamp.py stamped the proof. The Map shows it as Proven at."},
+        "verified_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When the verification run started, ISO 8601 with a time zone (2026-11-19T03:10:00Z). Written by scripts/proof-stamp.py, which runs the proof command inside the record's checkout and stamps only when it passes and its receipt names that checkout; the files are hashed before the run, in the record's checkout. The Map counts an edit made after this as edited since proof. Without it, coverage is unknown and every edit keeps the warning: a listed commit, a commit time or a file time can never clear an edit warning."},
+        "tested": {
+          "type": "array",
+          "description": "The exact bytes the verification run tested: one row per file, hashed by scripts/proof-stamp.py before the run, in the record's checkout, never at stamp time; the run reported that checkout in its receipt. The record's own file is not listed. The Map covers an edited file only when it is listed here and still has these bytes; a listed file whose bytes differ shows edited since proof.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "sha256"],
+            "properties": {
+              "path": {"type": "string", "minLength": 1, "description": "Repo-relative path."},
+              "sha256": {"type": "string", "pattern": "^([0-9a-f]{64}|absent)$", "description": "sha256 hex of the file's bytes, or absent when the run tested its deletion."}
+            }
+          }
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "ref", "note"],
+            "properties": {
+              "kind": {"enum": ["screenshot", "video", "diagram", "link", "trace", "golden_diff", "test_run", "log"], "description": "diagram: the change's drawing (an Excalidraw name.excalidraw.png: the image and the editable scene in one file), the payload and the hops."},
+              "ref": {"type": "string", "minLength": 1, "description": "A URL, or a path (repo-relative or absolute)."},
+              "note": {"type": "string", "minLength": 1, "description": "What the proof shows."}
+            }
+          }
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewer", "verdict", "findings"],
+      "properties": {
+        "reviewer": {"type": "string", "minLength": 1, "description": "The second model, for example a second reviewer."},
+        "skill": {"type": "string", "description": "The verification skill the reviewer ran."},
+        "verdict": {"enum": ["pass", "pass_with_findings", "fail", "not_run"]},
+        "report": {"type": "string", "description": "Path or URL of the full review output."},
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["severity", "summary", "state"],
+            "properties": {
+              "severity": {"enum": ["high", "medium", "low", "info"]},
+              "summary": {"type": "string", "minLength": 1},
+              "state": {"enum": ["fixed", "open", "accepted"]},
+              "resolution": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["does_it_work", "follow_as_arrows", "tested_end_to_end", "change_in_a_month"],
+      "properties": {
+        "does_it_work": {"$ref": "#/$defs/answer"},
+        "follow_as_arrows": {"$ref": "#/$defs/answer"},
+        "tested_end_to_end": {"$ref": "#/$defs/answer"},
+        "change_in_a_month": {"$ref": "#/$defs/answer"}
+      }
+    },
+    "needs_your_eyes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flag", "reasons"],
+      "properties": {
+        "flag": {"type": "boolean"},
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["category", "detail"],
+            "properties": {
+              "category": {"enum": ["payments", "licences", "daw_writers", "db_migrations", "central_files"]},
+              "detail": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      },
+      "if": {"properties": {"flag": {"const": true}}},
+      "then": {"properties": {"reasons": {"minItems": 1}}},
+      "else": {"properties": {"reasons": {"maxItems": 0}}}
+    },
+    "risks": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Anything risky or unverified."}
+  },
+  "$defs": {
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "detail"],
+      "properties": {
+        "answer": {"enum": ["yes", "partly", "no"]},
+        "detail": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

@@ -1,0 +1,115 @@
+/* Modules can show either the drawing or one step, sharing the same snapshot. */
+#flow-locate[hidden], #flow-wrap[hidden], body.view-plan #flow-wrap, #step-flow[hidden],
+#stage.flowing :is(.zoom,#help,#empty){ display:none; }
+#flow-wrap{ min-width:0; }
+#flow-picker{ max-width:clamp(118px,14vw,230px); color:var(--gold); }
+#stage{ container-type:inline-size; }
+#stage.flowing #canvas{ visibility:hidden; }
+#stage.flowing #map-messages{ inset:0; width:auto; max-width:none; grid-template-rows:auto minmax(0,1fr) auto; gap:0; }
+#stage.flowing #notes:not(:empty){ padding:8px 14px; }
+#focus .flow-actions,.flow-buttons{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+#focus .flow-actions{ flex:none; }
+#stage.flowing #focus{
+  padding:20px var(--gutter); justify-content:space-between; background:var(--page);
+  border:0; border-radius:0; border-bottom:1px solid var(--rule); box-shadow:none;
+}
+#stage.flowing #focus .step-heading{ display:grid; gap:7px; justify-items:start; }
+#stage.flowing #focus .step-count{ display:none; }
+#stage.flowing #focus b{ color:var(--ink); font:600 clamp(21px,2cqi,31px)/1.15 var(--sans); letter-spacing:-.035em; }
+#stage.flowing #focus .n{ border-color:#e6dccb; color:#805328; background:#f4ede3; letter-spacing:.06em; }
+#focus .flow-actions button,#step-flow [data-inspect]{
+  padding:8px 13px; border-radius:7px; border:1px solid var(--rule); background:var(--face);
+  color:var(--ink); cursor:pointer; text-transform:none; letter-spacing:0; font:600 14px var(--sans);
+}
+#focus .flow-actions button:hover,#step-flow [data-inspect]:hover{ border-color:var(--ink-3); }
+#focus #focus-clear,#step-flow [data-inspect]{ background:var(--ink); color:var(--face); }
+#focus #focus-clear:hover,#step-flow [data-inspect]:hover{ background:#504c42; }
+#step-flow{ min-height:0; overflow:auto; overscroll-behavior:contain; padding:24px var(--gutter) 50px; }
+#step-flow:focus-visible{ outline:2px solid var(--accent); outline-offset:-3px; }
+.flow-inner{ max-width:1420px; margin:auto; }
+.flow-intro{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:22px; }
+.flow-intro h2{ font:600 20px var(--sans); letter-spacing:-.025em; }
+.flow-intro span,.flow-inner h3,.flow-stop small{ color:var(--ink-3); font:500 11px/1.45 var(--mono); letter-spacing:.055em; text-transform:uppercase; }
+.flow-chain{
+  --gap:clamp(95px,9.1cqi,150px); --rise:68px;
+  list-style:none; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+  column-gap:var(--gap); row-gap:var(--rise); padding:3px 3px 8px;
+}
+.flow-stop{ position:relative; min-width:0; }
+.flow-stop:nth-child(5){ grid-column:4; grid-row:2; }
+.flow-stop:nth-child(6){ grid-column:3; grid-row:2; }
+.flow-stop:nth-child(7){ grid-column:2; grid-row:2; }
+.flow-stop:nth-child(8){ grid-column:1; grid-row:2; }
+.flow-stop button{
+  width:100%; height:100%; display:flex; align-items:stretch; flex-direction:column; text-align:left;
+  background:var(--face); color:var(--ink); padding:15px; border:1px solid var(--rule-2);
+  box-shadow:0 4px 0 -1px #d5d0c5,0 9px 15px -10px #4a3b2138; border-radius:12px; cursor:pointer;
+}
+.flow-stop.owns button{ border-color:#dba451; background:#fff7e5; box-shadow:0 4px 0 -1px #e9c589; }
+.flow-stop button:hover{ border-color:var(--ink-3); }
+.flow-stop button[aria-pressed=true]{ outline:2px solid var(--ink); outline-offset:1px; }
+.flow-stop button:focus-visible{ outline:3px solid var(--accent); outline-offset:3px; }
+.flow-stop small{ display:flex; align-items:center; gap:9px; font-size:10px; }
+.flow-stop small b{ background:var(--floor); color:var(--ink); font:500 12px var(--mono); border-radius:4px; padding:3px 6px; }
+.owns small b{ background:var(--gold); }
+.flow-stop strong,.flow-current strong{ font:600 18px/1.2 var(--sans); letter-spacing:-.025em; margin:15px 0 13px; }
+.flow-inner code,.flow-inner pre{ color:var(--ink-2); font:400 13px/1.55 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.flow-stop code{ margin-top:auto; font-size:12px; }
+.flow-arrow{ position:absolute; top:50%; left:calc(100% + 5px); width:calc(var(--gap) - 10px); border-top:1.5px solid #827865; }
+.flow-arrow span{ position:absolute; bottom:6px; left:0; width:100%; text-align:center; font:500 11px/1.3 var(--mono); color:var(--ink-2); overflow-wrap:anywhere; }
+.flow-arrow::after{ content:""; position:absolute; right:0; top:-4.5px; width:7px; height:7px; border:solid #827865; border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
+.flow-stop:nth-child(n+5):nth-child(-n+7) .flow-arrow{ left:auto; right:calc(100% + 5px); }
+.flow-stop:nth-child(n+5):nth-child(-n+7) .flow-arrow::after{ right:auto; left:0; transform:rotate(-135deg); }
+.flow-stop:nth-child(4n) .flow-arrow{ left:50%; top:calc(100% + 7px); height:calc(var(--rise) - 13px); border:0; border-left:1.5px solid #827865; width:0; }
+.flow-stop:nth-child(4n) .flow-arrow span{ bottom:auto; top:50%; transform:translateY(-50%); left:10px; width:94px; text-align:left; }
+.flow-stop:nth-child(4n) .flow-arrow::after{ top:auto; bottom:0; left:-4.5px; transform:rotate(135deg); }
+#flow-detail,.flow-links,.flow-info{ background:var(--page); border:1px solid var(--rule); border-radius:12px; margin-top:24px; }
+#flow-detail{ display:flex; gap:28px; padding:20px 22px; align-items:center; }
+#flow-detail h3{ margin-bottom:5px; }
+#flow-detail p{ flex:1; color:var(--ink-2); font-size:15px; }
+#flow-detail code{ font-weight:500; color:var(--ink); }
+.flow-links,.flow-info{ display:grid; grid-template-columns:1fr 1.2fr 1fr; overflow:hidden; }
+.flow-info{ grid-template-columns:1fr 1fr; }
+.flow-links > div,.flow-info > div{ padding:20px 24px; min-width:0; }
+.flow-links > div+div,.flow-info > div+div{ border-left:1px solid var(--rule); }
+.flow-links h3,.flow-info h3{ margin-bottom:10px; }
+.flow-current{ background:#fff7e5; }
+.flow-inner p{ color:var(--ink-2); }
+.flow-current strong{ display:block; margin:0 0 8px; }
+.flow-side button{ display:block; width:100%; text-align:left; background:transparent; border:0; color:var(--ink); font:600 15px/1.35 var(--sans); cursor:pointer; }
+.flow-side button+button{ border-top:1px solid var(--rule); padding-top:9px; margin-top:10px; }
+.flow-side button:hover{ text-decoration:underline; }
+.flow-side button small{ display:block; font:500 12px/1.6 var(--mono); margin-bottom:4px; color:var(--accent); }
+.flow-files code{ display:block; }
+.flow-buttons:not(:empty){ margin-top:16px; }
+#stage:not(.flowing) #focus{ flex-wrap:wrap; }
+@media(max-width:1480px){body.view-modules:has(#flow-wrap:not([hidden])) #m-count{display:none}}
+@media(max-width:940px){#flow-picker{max-width:145px}}
+@media(max-width:650px){header.top #flow-picker{max-width:100%;width:100%}#flow-wrap{flex:1.2}}
+@container(max-width:1080px){
+  .flow-chain{grid-template-columns:1fr;gap:51px}
+  .flow-chain .flow-stop:nth-child(n){grid-column:auto;grid-row:auto}
+  .flow-chain .flow-stop:nth-child(n) .flow-arrow{left:32px;top:calc(100% + 6px);width:0;height:40px;border:0;border-left:1px solid #827865}
+  .flow-chain .flow-stop:nth-child(n) .flow-arrow span{left:12px;top:50%;width:min(62cqi,380px);bottom:auto;transform:translateY(-50%);text-align:left}
+  .flow-chain .flow-stop:nth-child(n) .flow-arrow::after{top:auto;bottom:0;left:-4.5px;transform:rotate(135deg)}
+  .flow-stop button{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;align-items:center}
+  .flow-stop small{grid-column:1/-1}
+  .flow-stop strong,.flow-stop code{margin:0}
+  .flow-stop code{text-align:right}
+  .flow-stop button[aria-pressed=true]::after{content:attr(data-description);grid-column:1/-1;font:400 14px/1.4 var(--sans);color:var(--ink-2)}
+  #focus{flex-wrap:wrap}
+  #flow-detail{flex-wrap:wrap;gap:14px}
+  #flow-detail p{flex:1 1 280px}
+}
+@container(max-width:740px){
+  #stage.flowing #focus{padding:12px 14px}
+  #focus .flow-actions{gap:6px;flex:auto}
+  #focus .flow-actions button{font-size:12px;padding:8px}
+  #step-flow{padding-top:16px}
+  .flow-intro{gap:5px;margin-bottom:13px}
+  .flow-intro span{font-size:10px}
+  .flow-links,.flow-info{grid-template-columns:1fr}
+  .flow-links > div+div,.flow-info > div+div{border-left:none;border-top:1px solid var(--rule)}
+  .flow-links > div,.flow-info > div{padding:16px}
+  #stage:not(.flowing) #focus{max-height:36vh;overflow:auto}
+}

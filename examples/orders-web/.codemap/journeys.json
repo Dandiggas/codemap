@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Create an order",
+    "steps": [
+      {"from":"storefront","to":"orders_api","title":"Forward the order request","input":{"method":"POST","path":"/api/orders","file":"cart.json"},"expected":{"file":"cart.json"}},
+      {"from":"orders_api","to":"create_order","title":"Start the order","input":{"file":"cart.json"},"expected":{"order_id":"42","file":"cart.json"}},
+      {"from":"create_order","to":"uploads","title":"Read the shopping cart","input":{"key":"cart.json"},"expected":{"items":[{"sku":"A7","quantity":2}]}},
+      {"from":"create_order","to":"orders","title":"Save the new order","input":{"order_id":"42","status":"new","items":[{"sku":"A7","quantity":2}]},"expected":{"order_id":"42","status":"new"}},
+      {"from":"create_order","to":"pending","title":"Queue the order","input":{"order_id":"42"},"expected":{"message_id":"m1"}},
+      {"from":"pending","to":"fill_order","title":"Deliver the order message","input":{"message_id":"m1","order_id":"42"},"expected":{"order_id":"42"}},
+      {"from":"fill_order","to":"orders","title":"Mark the order as filled","input":{"order_id":"42","status":"filled"},"expected":{"order_id":"42","status":"filled"}}
+    ]
+  },
+  {
+    "name": "Retrieve an order",
+    "steps": [
+      {"from":"storefront","to":"orders_api","title":"Forward the lookup","input":{"method":"GET","path":"/api/orders/42"},"expected":{"path":"/api/orders/42"},"actual":{"path":"/api/orders/42"}},
+      {"from":"orders_api","to":"read_order","title":"Extract the order number","input":{"path":"/api/orders/42"},"expected":{"order_id":"42"},"actual":{"order_id":"42"}},
+      {"from":"read_order","to":"orders","title":"Look up the order","input":{"order_id":"42"},"expected":{"order_id":"42","status":"paid"},"actual":{"order_id":"42","status":null}}
+    ]
+  }
+]

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "ticket": "ORD-1",
+  "title": "Only ship paid orders",
+  "subtitle": "Check the payment status before sending an order to the warehouse.",
+  "written_at": "2026-12-14T00:42:00Z",
+  "written_by": "CodeMap example",
+  "legend": {"runs": [
+    {"id": "app", "label": "Orders API", "colour": "blue"},
+    {"id": "shipping", "label": "Fulfilment", "colour": "green"}
+  ]},
+  "steps": [
+    {"id":"read","n":1,"under":null,"title":"Read order","does":"Look up the order and its payment status.","runs":"app","changes":[],"files":["app.py"],"payload":"{\"order_id\": \"42\", \"status\": \"paid\"}"},
+    {"id":"release","n":2,"under":null,"title":"Check payment","does":"Only release an order when its payment status is paid.","runs":"shipping","changes":[1],"files":["fulfilment.py"],"payload":"{\"release\": true}"}
+  ],
+  "hops": [{"from":"read","to":"release","label":"Status"}],
+  "changes": [{"n":1,"text":"Block unpaid orders before fulfilment.","benefit":"The warehouse only receives paid orders."}]
+}

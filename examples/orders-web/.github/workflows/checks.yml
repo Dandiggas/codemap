@@ -1,0 +1,9 @@
+name: Pull request checks
+on: [pull_request]
+jobs:
+  validate:
+    name: Check the template
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate configuration
+        run: echo validate

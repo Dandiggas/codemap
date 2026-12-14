@@ -1,0 +1,23 @@
+name: CodeMap
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  codemap:
+    runs-on: ubuntu-latest
+    container: python:3.14-slim
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install CodeMap readers
+        run: python -I -m pip install -r requirements-studio.txt
+      - name: Analyse source and workflows
+        run: python -I scripts/codemap-ci.py --repo . > codemap-report.json
+      - name: Save CodeMap report
+        uses: actions/upload-artifact@v7
+        with:
+          name: codemap-report
+          path: codemap-report.json
+          if-no-files-found: error
+          retention-days: 7
