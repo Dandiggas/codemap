@@ -1,0 +1,184 @@
+{
+  "functions": [
+    {
+      "calls": [
+        "billing.pay"
+      ],
+      "file": "app.py",
+      "id": "app.handler",
+      "line": 2,
+      "name": "handler"
+    },
+    {
+      "calls": [],
+      "file": "billing.py",
+      "id": "billing.pay",
+      "line": 1,
+      "name": "pay"
+    },
+    {
+      "calls": [
+        "pay.ts:1:pay"
+      ],
+      "file": "index.ts",
+      "id": "index.ts:1:handler",
+      "line": 1,
+      "name": "handler"
+    },
+    {
+      "calls": [
+        "pay/pay.go:2:Charge"
+      ],
+      "file": "main.go",
+      "id": "main.go:3:Handler",
+      "line": 3,
+      "name": "Handler"
+    },
+    {
+      "calls": [],
+      "file": "pay.ts",
+      "id": "pay.ts:1:pay",
+      "line": 1,
+      "name": "pay"
+    },
+    {
+      "calls": [],
+      "file": "pay/pay.go",
+      "id": "pay/pay.go:2:Charge",
+      "line": 2,
+      "name": "Charge"
+    },
+    {
+      "calls": [],
+      "file": "src/billing.rs",
+      "id": "src/billing.rs:1:pay",
+      "line": 1,
+      "name": "pay"
+    },
+    {
+      "calls": [
+        "src/billing.rs:1:pay"
+      ],
+      "file": "src/main.rs",
+      "id": "src/main.rs:2:main",
+      "line": 2,
+      "name": "main"
+    }
+  ],
+  "languages": {
+    "Go": 2,
+    "Python": 2,
+    "Rust": 2,
+    "TypeScript": 2
+  },
+  "paths": [
+    {
+      "id": "app.handler",
+      "state": "inferred",
+      "steps": [
+        {
+          "file": "app.py",
+          "id": 0,
+          "line": 2,
+          "name": "handler",
+          "parent": null
+        },
+        {
+          "file": "billing.py",
+          "id": 1,
+          "line": 1,
+          "name": "pay",
+          "parent": 0
+        }
+      ]
+    },
+    {
+      "id": "index.ts:1:handler",
+      "state": "inferred",
+      "steps": [
+        {
+          "file": "index.ts",
+          "id": 0,
+          "line": 1,
+          "name": "handler",
+          "parent": null
+        },
+        {
+          "file": "pay.ts",
+          "id": 1,
+          "line": 1,
+          "name": "pay",
+          "parent": 0
+        }
+      ]
+    },
+    {
+      "id": "main.go:3:Handler",
+      "state": "inferred",
+      "steps": [
+        {
+          "file": "main.go",
+          "id": 0,
+          "line": 3,
+          "name": "Handler",
+          "parent": null
+        },
+        {
+          "file": "pay/pay.go",
+          "id": 1,
+          "line": 2,
+          "name": "Charge",
+          "parent": 0
+        }
+      ]
+    },
+    {
+      "id": "src/main.rs:2:main",
+      "state": "inferred",
+      "steps": [
+        {
+          "file": "src/main.rs",
+          "id": 0,
+          "line": 2,
+          "name": "main",
+          "parent": null
+        },
+        {
+          "file": "src/billing.rs",
+          "id": 1,
+          "line": 1,
+          "name": "pay",
+          "parent": 0
+        }
+      ]
+    }
+  ],
+  "version": 1,
+  "warnings": [],
+  "workflows": [
+    {
+      "jobs": [
+        {
+          "id": "codemap",
+          "line": 1,
+          "needs": [],
+          "stage": "test"
+        }
+      ],
+      "path": ".gitlab-ci.yml",
+      "provider": "GitLab"
+    },
+    {
+      "jobs": [
+        {
+          "id": "codemap",
+          "line": 6,
+          "needs": [],
+          "stage": ""
+        }
+      ],
+      "path": ".github/workflows/codemap.yml",
+      "provider": "GitHub Actions"
+    }
+  ]
+}

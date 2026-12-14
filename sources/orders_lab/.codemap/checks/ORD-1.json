@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "fields": ["status", "return"],
+  "ticket": "ORD-1",
+  "checks": [
+    {"step":"release","input":"Paid","expected":"Send to warehouse","file":".codemap/tests/test_release.py","test":"test_paid"},
+    {"step":"release","input":"Pending","expected":"Block shipment","file":".codemap/tests/test_release.py","test":"test_pending"},
+    {"step":"release","input":"Cancelled","expected":"Block shipment","file":".codemap/tests/test_release.py","test":"test_cancelled"},
+    {"step":"release","input":"Missing status","expected":"Block shipment","file":".codemap/tests/test_release.py","test":"test_missing"}
+  ]
+}

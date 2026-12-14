@@ -1,0 +1,66 @@
+"""Run the Studio browser journeys with isolated sample data."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def history(folder):
+    folder.mkdir()
+    def run(*args):
+        subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=test@example.invalid",
+                        "-c", "commit.gpgsign=false", *args], cwd=folder, check=True)
+    run("init", "-qb", "main")
+    for n in (1, 2):
+        (folder / "app.py").write_text(f"def main(): return {n}\n")
+        run("add", "app.py")
+        run("commit", "-qm", f"Example {n}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=18407)
+    parser.add_argument("--out", type=Path, default=ROOT / "verification")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    out.mkdir(exist_ok=True, parents=True)
+    with TemporaryDirectory() as tmp:
+        demo = Path(tmp) / "history-demo"
+        history(demo)
+        env = dict(os.environ, CODEMAP_HOME=tmp, CODEMAP_SHOTS=str(out),
+                   MAP_STUDIO_OUT=str(out/"studio"), MAP_INFRA_OUT=str(out/"infra"))
+        service = subprocess.Popen(
+            [sys.executable, "-I", "scripts/studio.py", "--port", str(args.port),
+             "--repo", "examples/orders-web", "--repo", "examples/orders-demo",
+             "--repo", "sources/orders_lab", "--repo", str(demo),
+             "--allow-tests", "sources/orders_lab"], cwd=ROOT, env=env,
+            stdout=subprocess.PIPE, text=True)
+        try:
+            url = f"http://127.0.0.1:{args.port}"
+            if service.stdout.readline().strip() != url + "/map?view=system":
+                raise RuntimeError("Studio did not start on the selected port.")
+            env["CODEMAP_URL"] = url
+            with urlopen(url+"/api/map?project=orders_lab", timeout=10) as response:
+                sample = json.load(response)
+                if sample.get("project") != "orders_lab" or not sample.get("plans"):
+                    raise RuntimeError("Missing sample plan.")
+            print(f"Ready at {url}. Sample plan loaded.", flush=True)
+            for journey in ("studio", "infra", "live-studio", "checks"):
+                subprocess.run(["node", f"tests/map-{journey}.cjs"], env=env,
+                               cwd=ROOT, check=True, timeout=180)
+            subprocess.run([sys.executable, "scripts/proof-receipt.py", "--repo", str(ROOT), "pass"],
+                           cwd=ROOT, env=env, check=True)
+        finally:
+            service.terminate()
+            service.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

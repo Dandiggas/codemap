@@ -1,0 +1,44 @@
+# Example only. These steps describe the shape of a release.
+name: Release orders
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  test:
+    name: Test orders
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the order response
+        run: echo test
+  lint:
+    name: Check code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check formatting
+        run: echo lint
+  build:
+    name: Build package
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Package the functions
+        run: echo build
+  staging:
+    name: Deploy to staging
+    needs: build
+    environment: staging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install the package
+        run: echo install
+      - name: Check the orders API
+        run: echo check
+  production:
+    name: Deploy to production
+    needs: staging
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the tested package
+        run: echo release

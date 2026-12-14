@@ -1,0 +1,11 @@
+codemap:
+  stage: test
+  image: python:3.14-slim
+  script:
+    - python -I -m pip install -r requirements-studio.txt
+    - python -I scripts/codemap-ci.py --repo . > codemap-report.json
+  artifacts:
+    name: codemap-report
+    paths:
+      - codemap-report.json
+    expire_in: 7 days

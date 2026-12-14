@@ -1,0 +1,6 @@
+{
+  ".github/workflows/release.yml": {
+    "example": true,
+    "jobs": {"test":"success","lint":"success","build":"success","staging":"failure","production":"skipped"}
+  }
+}

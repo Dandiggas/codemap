@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Dandiggas/codemap/schema/map-plan.schema.json",
+  "title": "Map plan (CodeMap plan-first, EST-296)",
+  "description": "the developer's change drawing as data: numbered steps, the hops between them, the legend and THE CHANGES list. One file per ticket at changes/plans/<TICKET>.json, written by scripts/map-plan.py from an .excalidraw drawing or a codemap-plan block in a plan markdown. The Map page draws it, and each step lights up as the agent builds it. Rules the validator keywords cannot say (unique ids, references, number ranges) are checked in sources/map_plan.check().",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "ticket", "title", "written_at", "legend", "steps", "hops", "changes"],
+  "properties": {
+    "schema": {"const": 1},
+    "ticket": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$", "description": "Linear id. The file name must be <ticket>.json."},
+    "title": {"type": "string", "minLength": 1, "maxLength": 120},
+    "subtitle": {"type": "string", "maxLength": 240},
+    "written_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When the plan was written, ISO 8601 with a time zone. The planned cut: an edit older than this does not light a step."},
+    "written_by": {"type": "string", "maxLength": 80},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "excalidraw": {"type": ["string", "null"], "maxLength": 400},
+        "plan_md": {"type": ["string", "null"], "maxLength": 400},
+        "version": {"type": "integer", "description": "The plan's version, 1 or more (checked in map_plan.check): 1 when written, plus 1 for each re-import (map-plan.py new --force) or accepted drift."},
+        "committed_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When this version was committed, ISO 8601 with a time zone. Default: written_at."},
+        "committed_by": {"type": "string", "maxLength": 80, "description": "Who committed this version. Default: written_by."}
+      }
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runs"],
+      "properties": {
+        "title": {"type": "string", "maxLength": 80},
+        "runs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "colour"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"},
+              "label": {"type": "string", "minLength": 1, "maxLength": 80},
+              "colour": {"enum": ["blue", "purple", "grey", "green", "yellow", "red"]}
+            }
+          }
+        },
+        "note": {"type": "string", "maxLength": 160}
+      }
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "n", "under", "title", "runs", "changes", "files"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"},
+          "n": {"type": ["integer", "null"], "description": "1 to 99 for a main-flow step, null for a side step."},
+          "under": {"type": ["string", "null"], "description": "A side step: the id of the main step it sits under. A main step: null."},
+          "title": {"type": "string", "minLength": 1, "maxLength": 80},
+          "does": {"type": "string", "maxLength": 220},
+          "payload": {"type": "string", "maxLength": 1200},
+          "runs": {"type": "string", "description": "A legend.runs[].id: where the step runs (its colour)."},
+          "changes": {"type": "array", "maxItems": 20, "items": {"type": "integer"}},
+          "note": {"type": "string", "maxLength": 160},
+          "files": {"type": "array", "maxItems": 40, "items": {"type": "string", "minLength": 1, "maxLength": 400}, "description": "Repo-relative files or folders the step owns. The implementing agent fills them before it codes (map-plan.py files)."},
+          "captured": {"type": ["string", "null"], "maxLength": 400, "description": "A proof ref: the real payload the run produced."},
+          "drift": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["text", "file", "at"],
+            "description": "Agent-declared drift (map-plan.py drift): what the build did that the plan does not say. null or absent: none.",
+            "properties": {
+              "text": {"type": "string", "minLength": 1, "maxLength": 240},
+              "file": {"type": ["string", "null"], "maxLength": 400},
+              "at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})$"}
+            }
+          }
+        }
+      }
+    },
+    "hops": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "label"],
+        "properties": {
+          "from": {"type": "string"},
+          "to": {"type": "string"},
+          "label": {"type": "string", "minLength": 1, "maxLength": 40}
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["n", "text", "benefit"],
+        "properties": {
+          "n": {"type": "integer"},
+          "text": {"type": "string", "minLength": 1, "maxLength": 200},
+          "benefit": {"type": "string", "maxLength": 200, "description": "Shown as 'Who benefits: ...'."}
+        }
+      }
+    },
+    "sources": {"type": "string", "maxLength": 400}
+  }
+}

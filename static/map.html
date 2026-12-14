@@ -1,0 +1,1151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CodeMap Studio</title>
+<!--
+  CodeMap, the Modules view: the map of a repo (EST-296, redrawn in EST-312).
+  One fixed box per module, in the Plan view's light design. Columns read
+  left to right: a caller sits left of what it calls (sources/map_layout.py).
+  Arrows come from the imports, or from a claim; point at a box to trace its
+  arrows and see the files on them. This view is about structure. Status
+  (planned, built, tested, done) is the Plan view's job: a box carries one
+  small mark, the plans that touch it, and it breathes while an agent edits a
+  file inside it. A plan step opens here with its boxes lit; a box's drawer
+  lists its plans and opens each step in the Plan view.
+  Data: GET /api/map, then the live feed /api/map/stream (Server-Sent
+  Events), with polling every 3 s if the feed fails twice. This page only
+  draws; agents write the files the server reads.
+
+  Plan-first (EST-296): when the project has a plan (changes/plans/<TICKET>.json)
+  the page opens on the Plan view, the developer's change drawing with each step lit by
+  the agent's work (static/map-plan.js). System opens the full code map. Plan opens individual file routes. A click opens a box; a drag moves it. The Plan view
+  is the hybrid design (static/map-plan.css): a light page with a 3D floor,
+  raised slabs and a bottom sheet with Code, Diff, Review and Proof. Both
+  views share its colours and fonts; the Modules view's styles are below.
+-->
+<style>
+  /* The Modules view wears the Plan view's design (EST-312): the same light
+     page, inks, fonts and spring motion as static/map-plan.css. The
+     old names (--amber, --text, --line ...) stay as aliases, so the drawer
+     and the shared panes (static/changes-panes.js) follow without edits. */
+  :root{
+    --run-blue:#3b7fc4; --run-purple:#7a5cc4; --run-grey:#7d8794; --run-green:#3d9461; --run-yellow:#b7891f; --run-red:#c24a3a;
+    --change-ink:#a8420c;
+    --ok:#2f7a4c; --ok-ink:#1f5a36; --ok-wash:#e6f2e9;
+    --sans:"Hanken Grotesk",ui-sans-serif,system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+    --ease-out:cubic-bezier(.23,1,.32,1);
+    --bg:var(--page); --panel:var(--face); --panel-hi:var(--face); --line:var(--rule); --line-hi:var(--rule-2);
+    --amber:var(--change-ink); --amber-hi:var(--ink); --amber-dim:var(--ink-3);
+    --text:var(--ink); --muted:var(--ink-2); --faint:var(--ink-3); --down:#a7a297; --green:var(--ok); --red:#c24a3a;
+  }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html,body{ height:100%; }
+  html{ background:var(--page); }
+  body{ background:var(--page); color:var(--ink); font:400 14px/1.5 var(--sans); overflow:hidden; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+  html{ --desktop-left:0px; --desktop-right:0px; }
+  html.desktop-hud{ --desktop-left:180px; --desktop-right:280px; }
+  body{ padding-left:var(--desktop-left); padding-right:var(--desktop-right); }
+
+  /* Shared navigation and controls live in map-plan.css. */
+  select{ appearance:none; border:0; color:var(--ink); font:600 13px var(--sans); min-width:0; max-width:190px; padding:0 17px 0 0; cursor:pointer; text-overflow:ellipsis;
+    background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23686051' stroke-width='1.5'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right center; }
+  :focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+  /* the floor: dotted paper, as under the Plan view's slabs */
+  #stage{ position:absolute; top:var(--bar); bottom:0; left:var(--desktop-left); right:var(--desktop-right);
+    background-color:var(--floor); background-image:radial-gradient(var(--floor-dot) 1px,transparent 1.2px); background-size:18px 18px; }
+  #canvas{ width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+  #canvas text{ -webkit-user-select:none; user-select:none; }
+  #canvas.panning{ cursor:grabbing; }
+  #canvas.switching{ pointer-events:none; opacity:.55; }   /* old project's map, until the new one arrives */
+
+  /* columns: read left to right, a caller sits left of what it calls */
+  .lane-title{ font:500 11px var(--mono); letter-spacing:.1em; fill:var(--ink-3); text-transform:uppercase; }
+  .lane-rule{ stroke:var(--rule-2); stroke-width:1; fill:none; }
+
+  /* boxes: a slab per module. A box does not show a build state: that is the
+     Plan view's job. It lifts and breathes only while an agent edits it. */
+  .box{ cursor:pointer; --z:4; --lift:0; --zz:calc(var(--z) + var(--lift));
+    transition:--z 640ms var(--spring-slab, var(--ease-out)),--lift 380ms var(--spring-slab, var(--ease-out)),opacity 220ms ease; }
+  .box .hit{ fill:none; stroke:none; pointer-events:all; }
+  .box .body{ transition:opacity 320ms var(--ease-out),transform 520ms var(--spring-slab, var(--ease-out)); }
+  .box.pre .body{ opacity:0; transform:translateY(12px); }
+  .box .shadow{ fill:#2b251b; opacity:min(.2,calc(var(--zz)*.012)); filter:blur(calc(var(--zz)*.5px + 1px));
+    transform:translate(calc(var(--zz)*.45px),calc(var(--zz)*1.25px)); }
+  .box .depth{ fill:var(--side-f); transform:translateY(calc(var(--zz)*1px)); transition:fill 260ms ease; }
+  .box .fill{ fill:var(--face); stroke:var(--rule); stroke-width:1; transition:fill 260ms ease,stroke 260ms ease; }
+  .box .dot{ fill:var(--c, var(--run-grey)); }
+  .box .where{ font:500 9.5px var(--mono); letter-spacing:.05em; fill:var(--ink-3); text-transform:uppercase; }
+  .box .label{ font:500 15px var(--sans); letter-spacing:-.01em; fill:var(--ink); }
+  /* the one mark: the plans that touch this box (orange square), or none */
+  .box .mark{ fill:none; stroke:var(--rule-2); stroke-width:1; }
+  .box.planned-on .mark{ fill:var(--change-wash); stroke:var(--change); }
+  .box .sub{ font:500 9.5px var(--mono); letter-spacing:.06em; fill:var(--ink-3); text-transform:uppercase; }
+  .box.planned-on .sub{ fill:var(--change-ink); }
+  .box.pulse{ --z:14; }
+  .box.pulse .fill{ stroke:var(--change); }
+  .box.pulse .depth{ fill:var(--change); animation:cm-breathe 1.5s ease-in-out infinite alternate; }
+  .box.pulse .sub{ fill:var(--change-ink); }
+  @keyframes cm-breathe{ from{ opacity:1; } to{ opacity:.55; } }
+  @media (hover:hover) and (pointer:fine){ .box:hover{ --lift:5; } }
+  .box.selected{ --lift:7; }
+  .box.selected .fill{ stroke:var(--ink); stroke-width:1.5; }
+  /* a plan step shown on the map: its boxes are outlined in the plan's orange */
+  .box.lit .fill{ stroke:var(--change); stroke-width:1.5; }
+  .box.lit .depth{ fill:#d9c6b8; }
+  .box.dim, .edge.dim, .edge-label.dim{ opacity:.16; }
+  .box.dragging{ cursor:grabbing; --lift:9; }
+
+  /* arrows: thin ink, drawn under the boxes, never in the way of a click; their
+     labels sit in a layer above the boxes, so a box never hides what an arrow means */
+  #edges, #lanes, #edge-labels{ pointer-events:none; }
+  .edge, .edge-label{ transition:opacity 200ms ease; }
+  .edge.pre, .edge-label.pre{ opacity:0; }
+  .edge .shaft, .edge .head{ fill:none; stroke:#8f8a80; stroke-width:1; stroke-linecap:round; stroke-linejoin:round; transition:stroke 160ms ease,stroke-width 160ms ease; }
+  .edge.claim .shaft, .edge.claim .head{ stroke:var(--change-ink); stroke-width:1.3; }
+  .edge-label .lbl-bg{ fill:var(--face); stroke:var(--rule-2); stroke-width:1; }
+  .edge-label .lbl{ font:400 11.5px var(--sans); fill:var(--ink-3); }
+  .edge-label.claim .lbl{ fill:var(--change-ink); }
+  /* hover or open a box: its arrows turn to full ink, the others step back */
+  #canvas.trace .edge:not(.hot), #canvas.trace .edge-label:not(.hot){ opacity:.14; }
+  #canvas.trace .box:not(.hot){ opacity:.5; }
+  .edge.hot .shaft, .edge.hot .head{ stroke:var(--ink); stroke-width:1.5; }
+  .edge.hot.claim .shaft, .edge.hot.claim .head{ stroke:var(--change); }
+  .edge-label.hot .lbl{ fill:var(--ink); }
+  .edge-label.hot .lbl-bg{ stroke:var(--ink-3); }
+  /* an agent is editing the box: its arrows run */
+  .edge.flow .shaft{ stroke:var(--change); stroke-width:1.4; stroke-dasharray:5 6; animation:cm-flow .7s linear infinite; }
+  .edge.flow .head{ stroke:var(--change); }
+  @keyframes cm-flow{ to{ stroke-dashoffset:-11; } }
+
+  /* notes: claims or records the server could not read */
+  #notes{ position:absolute; left:16px; bottom:14px; max-width:560px; display:flex; flex-direction:column; gap:6px; }
+  #notes .note{ background:var(--change-wash); border:1px solid var(--change-edge); border-radius:4px; color:var(--change-ink); font-size:12.5px; padding:6px 10px; margin:0; }
+  #empty{ position:static; width:100%; text-align:center; color:var(--ink-3); font-size:14px; }
+  #empty[hidden]{ display:none; }
+  /* a plan step is shown on the map: which one, and the way back */
+  #focus{ position:absolute; left:16px; bottom:44px; z-index:5; display:flex; align-items:center; gap:10px; padding:6px 6px 6px 12px;
+    background:var(--face); border:1px solid var(--change-edge); border-radius:4px; font-size:13px; color:var(--ink-2); box-shadow:0 6px 14px -8px #1b1a1755; }
+  #focus[hidden]{ display:none; }
+  #focus b{ font-weight:500; color:var(--ink); }
+  #focus .n{ font:500 11px var(--mono); color:var(--change-ink); background:var(--change-wash); border:1px solid var(--change-edge); border-radius:3px; padding:0 6px; line-height:18px; }
+  #focus button{ font:500 11px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); background:var(--face); border:1px solid var(--rule-2); border-radius:3px; padding:3px 8px; cursor:pointer; }
+  #focus button:hover{ border-color:var(--ink-3); }
+  /* the drawer: a plain aside, so a hidden-browser screenshot shows it */
+  #panel{ position:absolute; top:var(--bar); bottom:0; right:var(--desktop-right); width:min(560px, 92vw); z-index:40;
+    background:var(--face); border-left:1px solid var(--rule-2); display:flex; flex-direction:column;
+    box-shadow:-30px 0 60px -30px #1b1a1740; }
+  #panel[hidden]{ display:none; }
+  #world.glide{ transition:transform .28s cubic-bezier(.2,.7,.2,1); }
+  .p-head{ padding:18px 20px 12px; display:flex; align-items:flex-start; gap:12px; }
+  .p-head h2{ font:500 20px var(--sans); letter-spacing:-.015em; }
+  .p-head .meta{ margin-top:6px; }
+  .p-close{ margin-left:auto; background:none; border:1px solid var(--rule-2); border-radius:4px; color:var(--ink-2); font-size:14px; width:30px; height:30px; cursor:pointer; }
+  .p-close:hover{ color:var(--ink); border-color:var(--ink-3); }
+  .chip{ font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; border:1px solid var(--rule-2); border-radius:3px; color:var(--ink-2); padding:1px 6px; display:inline-block; }
+  .chip[data-state="built"]{ color:var(--change-ink); border-color:var(--change-edge); background:var(--change-wash); }
+  .chip[data-state="tested"], .chip[data-state="done"]{ color:var(--ok-ink); border-color:#b9d8c3; background:var(--ok-wash); }
+  .chip.warn{ color:var(--change-ink); border-color:var(--change-edge); background:var(--change-wash); }
+  .tabs{ display:flex; border-top:1px solid var(--rule); border-bottom:1px solid var(--rule); }
+  .tab{ flex:1; font:500 11px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--ink-3);
+    background:none; border:0; border-right:1px solid var(--rule); padding:10px 0; cursor:pointer; }
+  .tab:last-child{ border-right:0; }
+  .tab:hover{ color:var(--ink); background:var(--page); }
+  .tab[aria-selected="true"]{ color:var(--ink); background:var(--page); box-shadow:inset 0 -2px 0 var(--ink); }
+  .tab .n{ color:var(--ink-3); margin-left:6px; }
+  .panes{ overflow:auto; flex:1; }
+  .pane{ padding:14px 20px 30px; font-size:13.5px; line-height:1.5; }
+  .pane[hidden]{ display:none; }
+  /* the drawer's first block: the plans that touch this box, each step a way into the Plan view */
+  .plans{ margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--rule); }
+  .plans h3{ font-size:14px; font-weight:500; margin:4px 0 8px; }
+  .plans .step{ display:flex; align-items:center; gap:10px; width:100%; text-align:left; font:inherit; color:var(--ink); background:var(--page); border:1px solid var(--rule);
+    border-radius:4px; padding:7px 10px; margin-top:6px; cursor:pointer; }
+  .plans .step:hover{ border-color:var(--ink-3); }
+  .plans .step .n{ font:500 11px var(--mono); color:var(--change-ink); background:var(--change-wash); border:1px solid var(--change-edge); border-radius:3px; padding:0 6px; line-height:18px; flex:none; }
+  .plans .step .go{ margin-left:auto; font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); flex:none; }
+  .rec{ margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--rule); }
+  .rec:last-child{ border-bottom:0; }
+  .rec h3{ font-size:14px; font-weight:500; margin:4px 0 6px; }
+  .story{ color:var(--ink-2); line-height:1.5; }
+  .story em{ font-style:normal; color:var(--ink); font-weight:500; }
+  .row{ display:grid; grid-template-columns:150px 1fr; gap:14px; padding:6px 0; border-bottom:1px solid var(--rule); }
+  .row:last-child{ border-bottom:0; }
+  .row .k{ font:500 10.5px var(--mono); letter-spacing:.06em; color:var(--ink-3); word-break:break-all; }
+  .row .v{ color:var(--ink); }
+  .row .v small{ display:block; color:var(--ink-3); font-size:11.5px; }
+  .note{ color:var(--ink-3); font-size:12.5px; margin-bottom:8px; }
+  .sev{ font:500 10.5px var(--mono); letter-spacing:.08em; text-transform:uppercase; }
+  .sev[data-v="high"]{ color:var(--red); } .sev[data-v="medium"]{ color:var(--change-ink); } .sev[data-v="low"],.sev[data-v="info"]{ color:var(--ink-3); }
+  a{ color:var(--ink); text-decoration-thickness:1px; text-underline-offset:3px; }
+  code{ font:500 11px var(--mono); color:var(--ink-2); }
+  .shot{ display:block; max-width:100%; max-height:220px; margin:6px 0 2px; border:1px solid var(--rule-2); border-radius:4px; cursor:zoom-in; }
+  .btn-diff{ font:500 10.5px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--ink);
+    background:var(--face); border:1px solid var(--rule-2); border-radius:3px; padding:1px 6px; cursor:pointer; margin-left:6px; }
+  .btn-diff:hover{ border-color:var(--ink-3); }
+  .file{ margin:10px 0 14px; }
+  .file .fh{ display:flex; align-items:center; gap:8px; font:500 12px var(--mono); color:var(--ink); }
+  .file .why{ color:var(--ink-2); font-size:12.5px; margin:3px 0 6px; }
+  pre.diff{ max-height:300px; overflow:auto; padding:8px 10px; background:var(--page); border:1px solid var(--rule); border-radius:4px;
+    font:400 11px/1.6 var(--mono); color:var(--ink-2); white-space:pre; }
+  pre.diff .add{ color:var(--ok-ink); background:var(--ok-wash); } pre.diff .del{ color:#93330f; background:#fbe8e1; } pre.diff .hunk{ color:var(--ink-3); }
+  details.log summary{ cursor:pointer; color:var(--ink); font:500 11.5px var(--mono); margin-top:4px; }
+  pre.log-body{ max-height:260px; overflow:auto; margin-top:6px; padding:9px 11px; background:var(--page); border:1px solid var(--rule); border-radius:4px;
+    font:400 11px/1.55 var(--mono); color:var(--ink); white-space:pre-wrap; }
+  .lightbox{ position:fixed; inset:0; z-index:80; background:rgba(27,26,23,.94); display:flex; align-items:center; justify-content:center; padding:28px; cursor:zoom-out; }
+  .lightbox[hidden]{ display:none; }
+  .lightbox img{ max-width:100%; max-height:100%; border-radius:6px; background:var(--face); }
+  .toast{ position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:90; max-width:640px;
+    background:var(--ink); color:var(--page); border:1px solid var(--ink); border-radius:4px; padding:10px 16px; font-size:12.5px; }
+  .toast[hidden]{ display:none; }
+  .toast[data-ok="false"]{ background:var(--change-wash); color:var(--change-ink); border-color:var(--change-edge); }
+
+  body.view-plan #m-ticket-wrap{ display:none; }
+  header.top .cell.branch, header.top .cell.agent{ display:none; }
+  body.view-plan header.top .cell.branch, body.view-plan header.top .cell.agent{ display:flex; }
+  body.view-plan header.top .cell .bm{ display:none; }
+  body.view-plan header.top .cell .bp{ display:inline; }
+  #empty[data-kind="noplan"]{ font:500 11px var(--mono); letter-spacing:.04em; }
+
+  @media (prefers-reduced-motion:reduce){
+    .box, .box .body, .edge, .edge-label{ transition-duration:0ms !important; }
+    .box.pulse .depth, .edge.flow .shaft{ animation:none !important; }
+  }
+</style>
+<link rel="stylesheet" href="/static/map-plan.css">
+<link rel="stylesheet" href="/static/map-flow.css">
+<link rel="stylesheet" href="/static/map-infra.css">
+<link rel="stylesheet" href="/static/map-views.css">
+<link rel="stylesheet" href="/static/map-studio.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="var(--gold)" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>CodeMap</div>
+  <div id="m-view" role="group" aria-label="View">
+    <button type="button" data-view="plan" aria-pressed="false"><svg viewBox="0 0 18 18"><rect x="2" y="2" width="5" height="5" rx="1"/><path d="M7 4.5h4q3 0 3 3V11M4 7v6h4"/><rect x="11" y="11" width="5" height="5" rx="1"/></svg>Plan</button>
+    <button type="button" data-view="infra" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="2" width="14" height="6" rx="1.5"/><rect x="2" y="10" width="14" height="6" rx="1.5"/><path d="M5 5h1m-1 8h1"/></svg>Infra</button>
+    <button type="button" data-view="system" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="6" y="1.5" width="6" height="5" rx="1"/><path d="M9 7v2H4v2m5-2h5v2"/><rect x="1.5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/></svg>System</button>
+    <button type="button" data-view="journeys" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="4" cy="4" r="2"/><circle cx="14" cy="14" r="2"/><path d="M6 4h7a2.5 2.5 0 0 1 0 5H5a2.5 2.5 0 0 0 0 5h7"/></svg>Journeys</button>
+    <button type="button" data-view="ci" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9a6 6 0 1 1 1.8 4.3M3 3v6h5m0 1 2 2 3-4"/></svg>CI/CD</button>
+    <button type="button" data-view="history" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="5" cy="4" r="2"/><circle cx="13" cy="4" r="2"/><circle cx="5" cy="14" r="2"/><path d="M5 6v6m8-6c0 5-8 2-8 6"/></svg>History</button>
+  </div>
+  <label class="cell repo" id="m-project-wrap"><span class="eyebrow"><span class="bm">Project</span><span class="bp">Repo</span></span><select id="m-project" aria-label="Project"></select></label>
+  <span class="cell branch">Branch <b id="m-branch"></b></span>
+  <span class="cell agent">Agent <b id="m-agent"></b></span>
+  <label class="cell" id="m-ticket-wrap"><span class="eyebrow">Ticket</span><select id="m-ticket" aria-label="Ticket"><option value="">All tickets</option></select></label>
+  <label class="cell" id="flow-wrap" hidden><select id="flow-picker" aria-label="Follow a plan step"></select></label>
+  <span id="m-count"></span>
+  <div class="hd-right">
+    <span id="m-live" class="eyebrow live" data-mode="connecting" title="Live feed state"><i></i><span>connecting</span></span>
+  </div>
+</header>
+
+<main id="overview" hidden aria-label="Project overview"></main>
+<main id="stage">
+  <svg id="canvas" xmlns="http://www.w3.org/2000/svg" aria-label="Code map">
+    <g id="world"><g id="lanes"></g><g id="edges"></g><g id="boxes"></g><g id="edge-labels"></g></g>
+  </svg>
+  <div id="map-messages">
+    <div id="focus" hidden>
+      <span class="step-heading"></span>
+      <div class="flow-actions">
+        <button type="button" id="flow-plan">Open step ↗</button>
+        <button type="button" id="flow-locate">Locate on map</button>
+        <button type="button" id="focus-clear">Full map</button>
+      </div>
+    </div>
+    <section id="step-flow" aria-label="Step flow" tabindex="-1" hidden></section>
+    <p id="empty" hidden>Reading the map…</p>
+    <div id="notes" aria-live="polite"></div>
+  </div>
+  <div class="zoom" role="group" aria-label="Map zoom">
+    <button id="zoom-out" aria-label="Zoom out">−</button><output id="zoom-value"></output><button id="zoom-in" aria-label="Zoom in">+</button>
+    <button id="zoom-fit" title="Fit map to window"><svg viewBox="0 0 18 18"><path d="M2 7V2h5m4 0h5v5m0 4v5h-5m-4 0H2v-5"/></svg>Fit</button>
+  </div>
+  <div id="help">Follow calls from left to right. Hover to trace, click to open or drag to move.</div>
+</main>
+
+<section id="plan" aria-label="Plan">
+  <header class="head">
+    <div class="l">
+      <div class="line1">
+        <span class="tk" id="plan-ticket"></span>
+        <label id="m-plan-wrap" hidden><select id="m-plan" aria-label="Plan"></select></label>
+        <button type="button" id="check-open" hidden aria-haspopup="dialog">Review checks</button>
+        <details id="plan-info"><summary>Plan details</summary><div><span class="src" id="plan-src"></span><p class="meta" id="plan-meta"></p></div></details>
+      </div>
+      <h1 id="plan-title"></h1>
+      <p class="sum" id="plan-sub"></p>
+      <div id="plan-notes" aria-live="polite"></div>
+    </div>
+    <div class="counters">
+      <div class="cap" id="plan-cap"></div>
+      <div id="progress" aria-hidden="true"><i class="done"></i><i class="tested"></i><i class="building"></i><i class="planned"></i></div>
+      <div class="ros">
+        <div class="ro done"><div class="v" id="ro-done"></div><span class="k">Done</span></div>
+        <div class="ro tested"><div class="v" id="ro-tested"></div><span class="k">Tested</span></div>
+        <div class="ro building"><div class="v" id="ro-building"></div><span class="k">Building</span></div>
+        <div class="ro planned"><div class="v" id="ro-planned"></div><span class="k">Planned</span></div>
+      </div>
+    </div>
+  </header>
+  <div class="tools">
+    <ol class="life" id="life" aria-label="Plan stage"></ol>
+    <div class="notice" id="notice" aria-live="polite"><span></span></div>
+    <button class="drift press" id="driftBtn" type="button" hidden></button>
+    <details id="history-step">
+      <summary>Why this changed</summary>
+      <div role="group" aria-label="Choose a plan step"></div>
+    </details>
+    <button id="payload-toggle" type="button" aria-pressed="false" aria-controls="world3d" title="Show or hide the data each step passes"><svg viewBox="0 0 18 18"><path d="m5 5-4 4 4 4m8-8 4 4-4 4M11 2 7 16"/></svg>Payloads</button>
+    <div class="view" role="group" aria-label="Canvas view"><button id="v3d" class="press" type="button" aria-pressed="true">3D</button><button id="v2d" class="press" type="button" aria-pressed="false">Flat</button></div>
+    <button class="play press" id="play" type="button" data-mode="play">Play build</button>
+  </div>
+  <div class="stage" id="stage3d"><div class="world" id="world3d"></div></div>
+  <p class="hint"><span>Drag the canvas to tilt it</span><span>Double-click to reset the view</span><span>Choose <kbd>Flat</kbd> to read without depth</span></p>
+  <section class="lower">
+    <div class="key">
+      <h2 id="legend-title">Where it runs</h2>
+      <ul id="legend"></ul>
+      <p class="legend-note" id="legend-note"></p>
+      <h2 class="gap">Marks</h2>
+      <ul id="marks">
+        <li><span class="cg"></span>Orange: this plan changes the step</li>
+        <li><span class="ft"></span><span id="mark-drift">Off its outline: drifts from the plan</span></li>
+        <li id="pf-key"></li>
+      </ul>
+      <h2 class="gap">State</h2>
+      <div id="km"></div>
+      <p>The lit lamp is the current state. A step rises as the agent builds it, then settles when it is tested.</p>
+    </div>
+    <div>
+      <h2>What changes</h2>
+      <table id="changes"></table>
+      <div id="unplanned" hidden></div>
+      <p class="sources" id="plan-sources"></p>
+    </div>
+  </section>
+</section>
+
+<aside id="panel" hidden aria-label="Module detail">
+  <div class="p-head">
+    <div><h2 id="p-title"></h2><div class="meta" id="p-meta"></div></div>
+    <button class="p-close" id="p-close" type="button" title="Close (Esc)" aria-label="Close">×</button>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" type="button" role="tab" data-tab="story" aria-selected="true">Story<span class="n"></span></button>
+    <button class="tab" type="button" role="tab" data-tab="files" aria-selected="false">Files<span class="n"></span></button>
+    <button class="tab" type="button" role="tab" data-tab="proof" aria-selected="false">Proof<span class="n"></span></button>
+    <button class="tab" type="button" role="tab" data-tab="review" aria-selected="false">Review<span class="n"></span></button>
+  </div>
+  <div class="panes">
+    <div class="pane" data-pane="story"></div>
+    <div class="pane" data-pane="files" hidden></div>
+    <div class="pane" data-pane="proof" hidden></div>
+    <div class="pane" data-pane="review" hidden></div>
+  </div>
+</aside>
+<aside id="sheet" role="dialog" aria-modal="false" aria-labelledby="dtitle" inert></aside>
+<div class="lightbox" id="lightbox" hidden role="dialog" aria-label="Proof"><img alt=""></div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script src="/static/changes-panes.js"></script>
+<script src="/static/map-plan.js"></script>
+<script src="/static/map-flow.js"></script>
+<script src="/static/map-infra.js"></script>
+<script src="/static/map-checks.js"></script>
+<script src="/static/map-live.js"></script>
+<script src="/static/map-studio.js"></script>
+<script src="/static/map-views.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const SVG = "http://www.w3.org/2000/svg";
+const W = 232, H = 76, LANE_W = 340, ROW_H = 120;   /* box size, and how far apart the slots are (sources/map_layout.py) */
+const SETTLE = new URLSearchParams(location.search).has("static") || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+const STATE_WORD = {planned: "planned", built: "built", tested: "tested", done: "done"};
+if (window.__desktopHud) document.documentElement.classList.add("desktop-hud");
+
+const params = new URLSearchParams(location.search);
+const ui = {locate: params.get("locate") === "all" ? "all" : params.get("locate") === "1", payloads: params.get("payloads") === "1", project: params.get("project") || "", ticket: params.get("ticket") || "", open: null, tab: "story",
+            plan: params.get("plan") || "", view: ["infra", "system", "journeys", "ci", "history", "modules"].includes(params.get("view")) ? params.get("view") : "",
+            step: params.get("step") || "", stepPlan: params.get("plan") || "", still: params.has("static")};       /* step: a plan step shown on the map, its boxes lit */
+let snap = null, lastSeq = -1, clockOffset = 0;
+let view = {x: 0, y: 0, k: 1, min: 0.3};   /* min: the wheel's floor, set by each fit */
+
+function el(tag, attrs, parent){
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function plural(n, one, many){ return n + " " + (n === 1 ? one : many); }
+function toast(text, ok){
+  const t = $("#toast"); t.textContent = text; t.dataset.ok = String(ok); t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.hidden = true, ok ? 3000 : 8000);
+}
+const serverNow = () => Date.now() / 1000 + clockOffset;
+const pulsing = m => m.last_touch != null && serverNow() - m.last_touch < (snap.pulse_seconds || 8);
+const modByLabel = label => snap && snap.modules.find(m => m.label === label);
+
+/* ── drawing ─────────────────────────────────────────── */
+function applyView(){
+  $("#zoom-value").textContent = Math.round(view.k * 100) + "%";
+  $("#world").setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`); window.__mapView = view; }
+/* first look at a project: scale the map to fill the window and centre it.
+   A small map grows (to 160% at most), a big one shrinks (never below 55%).
+   The bottom strip stays free for the help line and the step notice. */
+const FIT = {pad: 32, foot: 56, top: 30, min: 0.55, max: 1.6};
+const onMap = () => document.body.classList.contains("view-modules");   /* true too for a project with no plan, where ui.view is empty */
+function endGlide(){ clearTimeout(refitSoon.done); $("#world").classList.remove("glide"); }
+function fitView(d, glide, full = false){
+  if (!d.modules.length) return;
+  if (!glide) endGlide();          /* a first look, a resize: the map goes straight to its place */
+  const r = $("#canvas").getBoundingClientRect();
+  /* an open drawer covers the right of the page: fit the map into the room beside it, if there is real room */
+  const drawer = ui.open && !$("#panel").hidden ? $("#panel").getBoundingClientRect().width : 0;
+  const wide = r.width - drawer >= W + 2 * FIT.pad ? r.width - drawer : r.width;   /* room for one box at least */
+  const x0 = Math.min(40, ...d.modules.map(m => m.x)), x1 = Math.max((d.lanes.length - 1) * LANE_W + 40, ...d.modules.map(m => m.x)) + W;   /* the last column's title counts */
+  const y0 = Math.min(FIT.top, ...d.modules.map(m => m.y)), y1 = Math.max(...d.modules.map(m => m.y)) + H + 8;   /* FIT.top: the column titles */
+  const roomW = wide - 2 * FIT.pad, roomH = r.height - FIT.pad - FIT.foot;
+  /* Explicit Fit can go below the usual reading scale on a small screen. */
+  const k = Math.max(full ? 0.001 : FIT.min, Math.min(FIT.max, roomW / (x1 - x0), roomH / (y1 - y0)));
+  /* centred; a map too big for the window starts at its top-left corner instead */
+  const left = Math.max(FIT.pad, (wide - (x1 - x0) * k) / 2), top = Math.max(FIT.pad, FIT.pad + (roomH - (y1 - y0) * k) / 2);
+  view = {x: Math.round(left - x0 * k), y: Math.round(top - y0 * k), k, min: Math.min(0.3, k), full, fitted: true};   /* fitted: the developer has not moved it yet */
+  applyView();
+}
+/* the window changed size: fit again, unless the developer has panned or zoomed the map himself */
+window.addEventListener("resize", () => { if (snap && onMap() && view.fitted) fitView(snap, false, view.full); });
+/* the drawer opened or closed: fit again beside it, with a short glide. It waits
+   a moment first, so the second click of a double-click still lands on the same box. */
+function refitSoon(){
+  clearTimeout(refitSoon.timer);
+  refitSoon.timer = setTimeout(() => {
+    if (!snap || !onMap() || !view.fitted) return;
+    if (!ui.still) { $("#world").classList.add("glide"); clearTimeout(refitSoon.done); refitSoon.done = setTimeout(endGlide, 320); }
+    fitView(snap, true, view.full);
+  }, 280);
+}
+
+function drawLanes(){
+  const g = $("#lanes"); g.textContent = "";
+  snap.lanes.forEach((name, i) => {
+    const x = i * LANE_W + 40;
+    const t = el("text", {x, y: 50, class: "lane-title", "data-lane": name}, g);
+    t.textContent = name.length > 34 ? name.slice(0, 33).trimEnd() + "…" : name;   /* a column is LANE_W px wide */
+    el("title", {}, t).textContent = name;
+    el("path", {d: `M${x} 62 H${x + W}`, class: "lane-rule"}, g);
+  });
+}
+
+function boxGroup(m){
+  let g = $("#boxes").querySelector('.box[data-module="' + CSS.escape(m.label) + '"]');
+  if (!g) {
+    g = el("g", {class: "box", "data-module": m.label, role:"button", tabindex:0, "aria-label":"Open " + m.label}, $("#boxes"));
+    g.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPanel(m.label); $("#p-close").focus(); }
+    });
+    g.addEventListener("pointerdown", startDrag);
+    g.addEventListener("dblclick", e => { e.stopPropagation(); openPanel(m.label); });
+    g.addEventListener("pointerenter", () => { hover = m.label; applyTrace(); });
+    g.addEventListener("pointerleave", () => { if (hover === m.label) { hover = null; applyTrace(); } });
+  }
+  return g;
+}
+
+/* where a box is drawn: at the pointer while it is dragged, else its saved spot.
+   drawBox and boxRect both use it, so a live frame mid-drag keeps the box and
+   its arrows together (EST-296 review r8) */
+function boxPos(g, m){
+  return g && g.dataset.dragX ? {x: +g.dataset.dragX, y: +g.dataset.dragY} : {x: m.x, y: m.y};
+}
+
+/* the dot beside a box's feature: one of the Plan view's five run colours,
+   picked by the feature's name; grey for a box no ticket has claimed */
+function featureColour(name){
+  if (!name || name === "Repo") return "var(--run-grey)";
+  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return "var(--run-" + ["blue", "purple", "green", "yellow", "red"][h % 5] + ")";
+}
+/* a box's footprint beyond its face: the proof tag above, the slab's side below.
+   The strip between two rows that is left over holds the arrows' long runs. */
+const FOOT = {x: -3, y: -10, w: 6, h: 18};
+const roundRect = (w, h, r) => `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
+
+/* a box is redrawn only when what it shows changed; its position is a transform.
+   The face (path.fill) never moves: while an agent edits the box, the slab's
+   side and shadow grow under it (--z). data-state is the record's state, kept
+   as data for the drawer and the tests; the box itself does not show it. */
+function drawBox(m, caption = m.feature || "Repo"){
+  const g = boxGroup(m), state = m.state || "none", pos = boxPos(g, m);
+  const sig = [m.label, m.feature, caption].join("|");
+  g.dataset.state = state;
+  g.setAttribute("transform", `translate(${pos.x} ${pos.y})`);
+  g.classList.toggle("stale", !!m.stale);
+  g.classList.toggle("edited", !!m.edited_after_proof);
+  g.classList.toggle("selected", ui.open === m.label);
+  if (g.dataset.sig !== sig) {
+    g.dataset.sig = sig; g.textContent = "";
+    el("rect", {x: FOOT.x, y: FOOT.y, width: W + FOOT.w, height: H + FOOT.h, class: "hit"}, g);
+    const b = el("g", {class: "body"}, g);
+    el("rect", {x: 3, y: 4, width: W - 6, height: H - 2, rx: 6, class: "shadow"}, b);
+    el("rect", {x: 0, y: 0, width: W, height: H, rx: 9, class: "depth"}, b);
+    el("path", {d: roundRect(W, H, 9), class: "fill"}, b);
+    el("rect", {x: 14, y: 12, width: 8, height: 8, rx: 4, class: "dot", style: "--c:" + featureColour(m.feature)}, b);
+    const where = el("text", {x: 28, y: 19.5, class: "where"}, b), feature = m.feature || "Repo";
+    where.textContent = caption.length > 30 ? caption.slice(0, 29).trimEnd() + "…" : caption;
+    where.dataset.feature = feature;
+    el("title", {}, b).textContent = feature;
+    const label = el("text", {x: 14, y: 43, class: "label"}, b); label.textContent = m.label;
+    /* a long name (sources/map_summary.py) shrinks to fit inside the box */
+    const room = W - 28, len = label.getComputedTextLength();
+    if (len > room) label.style.fontSize = (parseFloat(getComputedStyle(label).fontSize) * room / len).toFixed(1) + "px";
+    el("rect", {x: 14, y: 54.5, width: 7, height: 7, rx: 1.5, class: "mark"}, b);
+    el("text", {x: 27, y: 61.5, class: "sub"}, b);
+  }
+  setSub(g, m);
+}
+/* the line under the name: who is editing the box now, else the plans that
+   touch it ("EST-296 · steps 02, 03"), else that no plan does */
+function planMark(m){
+  const plans = m.plans || [];
+  if (!plans.length) return "no plan touches it";
+  const p = plans[0], ns = p.steps.filter(s => s.n != null).map(s => String(s.n).padStart(2, "0")), side = p.steps.length - ns.length;
+  const steps = ns.length ? (ns.length === 1 ? "step " : "steps ") + ns.join(", ") + (side ? " · +" + plural(side, "side step", "side steps") : "")
+    : plural(side, "side step", "side steps");
+  return p.ticket + " · " + steps + (plans.length > 1 ? " · +" + plural(plans.length - 1, "plan", "plans") : "");
+}
+function setSub(g, m){
+  const on = pulsing(m);
+  g.classList.toggle("pulse", on);
+  g.classList.toggle("planned-on", (m.plans || []).length > 0);
+  const text = on ? "✎ " + (m.pulse_agent || "an agent") : planMark(m), sub = g.querySelector(".sub");
+  if (sub.textContent !== text) sub.textContent = text;
+}
+
+function boxRect(label){
+  const m = modByLabel(label); if (!m) return null;
+  const g = $("#boxes").querySelector('.box[data-module="' + CSS.escape(label) + '"]');
+  const live = boxPos(g, m);
+  return {x: live.x, y: live.y, w: W, h: H};
+}
+
+/* a path through points with rounded corners (radius r) */
+function roundPath(pts, r){
+  let d = "M" + pts[0].x + " " + pts[0].y;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+    const la = Math.hypot(p.x - a.x, p.y - a.y), lb = Math.hypot(b.x - p.x, b.y - p.y), k = Math.min(r, la / 2, lb / 2);
+    if (!k) { d += " L" + p.x + " " + p.y; continue; }
+    d += " L" + (p.x - (p.x - a.x) / la * k).toFixed(1) + " " + (p.y - (p.y - a.y) / la * k).toFixed(1) +
+         " Q" + p.x + " " + p.y + " " + (p.x + (b.x - p.x) / lb * k).toFixed(1) + " " + (p.y + (b.y - p.y) / lb * k).toFixed(1);
+  }
+  const z = pts[pts.length - 1];
+  return d + " L" + z.x + " " + z.y;
+}
+
+/* One arrow, from the caller's right side to the left side of what it calls.
+   Next column over: one smooth curve. Further, or backwards: straight runs
+   with rounded corners, down the gap beside the caller, along the free strip
+   between two rows, then down the gap in front of the target. The strips and
+   gaps hold no box, so an arrow never crosses one (unless the developer dragged a box
+   into its way). out and inn are the arrow's place among the arrows that
+   leave a and enter b: each gets its own point on the side, and its own run. */
+function routeEdge(a, b, out, inn){
+  const x1 = a.x + W + 4, y1 = Math.round(a.y + H * (out.i + 1) / (out.n + 1));
+  const x2 = b.x - 4, y2 = Math.round(b.y + H * (inn.i + 1) / (inn.n + 1));
+  const head = `M${x2 - 6} ${y2 - 4} L${x2} ${y2} L${x2 - 6} ${y2 + 4}`;
+  const gap = x2 - x1;
+  if (gap >= 30 && gap <= LANE_W - W + 24) {
+    const c = gap / 2;
+    return {shaft: `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`, head, mid: {x: x1 + c, y: (y1 + y2) / 2}};
+  }
+  /* the free strip: under the caller's footprint and above the next row's */
+  const free = ROW_H - H - (FOOT.y + FOOT.h) + FOOT.y, mid = FOOT.y + FOOT.h + free / 2, spread = (out.i % 3 - 1) * 4;
+  const below = b.y + H / 2 >= a.y + H / 2;                 /* the target is level or lower: use the strip under the caller */
+  const yc = Math.round((below ? a.y + H + mid : a.y + H + mid - ROW_H) + spread);
+  const xa = x1 + 14 + (out.i % 5) * 7, xb = x2 - 14 - (inn.i % 5) * 7;
+  const shaft = roundPath([{x: x1, y: y1}, {x: xa, y: y1}, {x: xa, y: yc}, {x: xb, y: yc}, {x: xb, y: y2}, {x: x2, y: y2}], 9);
+  return {shaft, head, mid: {x: (xa + xb) / 2, y: yc}};
+}
+
+function drawEdges(){
+  const g = $("#edges"); g.textContent = "";
+  const labels = $("#edge-labels"); labels.textContent = "";
+  /* each box's arrows take their points in order of where the other end is,
+     top to bottom, so arrows from one side do not cross each other */
+  const ends = snap.edges.map(e => ({e, a: boxRect(e.from), b: boxRect(e.to)})).filter(x => x.a && x.b);
+  const order = (list, far) => list.slice().sort((p, q) => far(p).y - far(q).y || far(p).x - far(q).x);
+  const outs = Object.create(null), inns = Object.create(null);     /* no inherited keys: a module can be named "constructor" */
+  for (const x of ends) { (outs[x.e.from] = outs[x.e.from] || []).push(x); (inns[x.e.to] = inns[x.e.to] || []).push(x); }
+  for (const k in outs) outs[k] = order(outs[k], x => x.b);
+  for (const k in inns) inns[k] = order(inns[k], x => x.a);
+  const placed = [];
+  for (const x of ends) {
+    const e = x.e;
+    const s = routeEdge(x.a, x.b, {i: outs[e.from].indexOf(x), n: outs[e.from].length}, {i: inns[e.to].indexOf(x), n: inns[e.to].length});
+    const kind = e.source === "claim" ? " claim" : "";
+    const attrs = {"data-from": e.from, "data-to": e.to, "data-label": e.label};
+    const eg = el("g", {class: "edge" + kind, ...attrs}, g);
+    const shaft = el("path", {d: s.shaft, class: "shaft"}, eg);
+    el("path", {d: s.head, class: "head"}, eg);
+    /* the label goes in the layer above the boxes, so a box the arrow passes
+       under never hides it; it sits at the middle of the arrow, or slides
+       along it to the first spot clear of every box and every other label */
+    const lg = el("g", {class: "edge-label" + kind, ...attrs}, labels);
+    const t = el("text", {x: s.mid.x, y: s.mid.y + 4, "text-anchor": "middle", class: "lbl"}, lg);
+    const short = e.label + (e.count > 1 ? " ×" + e.count : ""), via = e.via || [];
+    t.textContent = short;
+    lg.dataset.short = short;
+    lg.dataset.long = via.length ? short + " · " + via.slice(0, 3).join(", ") + (via.length > 3 ? " +" + (via.length - 3) : "") : short;
+    placeLabel(t, shaft, s.mid, placed);
+    lg.dataset.x = t.getAttribute("x"); lg.dataset.y = t.getAttribute("y");
+    lg.dataset.midX = s.mid.x; lg.dataset.midY = s.mid.y;
+    lg.insertBefore(el("rect", {rx: 3, class: "lbl-bg"}), t);
+    fitLabel(lg);
+  }
+  applyTrace();
+}
+function fitLabel(lg){
+  const t = lg.querySelector("text"), bb = t.getBBox(), r = lg.querySelector("rect");
+  r.setAttribute("x", bb.x - 5); r.setAttribute("y", bb.y - 1.5); r.setAttribute("width", bb.width + 10); r.setAttribute("height", bb.height + 3);
+}
+
+/* Move an arrow's label along the arrow until it covers no box and no label
+   already placed. Tries the middle first, then points further out; keeps the
+   middle if none is clear. */
+const LABEL_SPOTS = [0.5];                      /* the middle, then further out each way, 4% of the arrow at a time */
+for (let k = 1; k <= 11; k++) LABEL_SPOTS.push(0.5 - k * 0.04, 0.5 + k * 0.04);
+const LABEL_STEPS = [-22, 22, -44, 44, -66, 66, -88, 88];   /* off the arrow, into the free strips above and below it */
+function placeLabel(t, shaft, mid, placed, only){
+  /* a box's whole footprint: its tag above, its side below. only: the boxes
+     to keep clear of during a trace (the rest have stepped back) */
+  const rects = snap.modules.filter(m => !only || only.has(m.label)).map(m => boxRect(m.label)).filter(Boolean)
+    .map(r => ({x: r.x + FOOT.x, y: r.y + FOOT.y, w: r.w + FOOT.w, h: r.h + FOOT.h}));
+  const over = (bb, r) => bb.x < r.x + r.w && bb.x + bb.width > r.x && bb.y < r.y + r.h && bb.y + bb.height > r.y;
+  const pad = bb => ({x: bb.x - 6, y: bb.y - 2, width: bb.width + 12, height: bb.height + 4});
+  const offBoxes = bb => !rects.some(r => over(bb, r)), offLabels = bb => !placed.some(r => over(pad(bb), r));
+  const at = p => { t.setAttribute("x", p.x); t.setAttribute("y", p.y + 4); return t.getBBox(); };
+  let len = null;
+  const on = f => f === 0.5 ? mid : shaft.getPointAtLength((len == null ? (len = shaft.getTotalLength()) : len) * f);
+  /* the spots, measured one at a time and only until one is clear (a drag
+     redraws every arrow on each move; most labels stop at the middle):
+     along the arrow, then off it, then the free strips over and under the
+     rows, nearest first (a wide traced label fits there) */
+  function* spots(){
+    for (const f of LABEL_SPOTS) yield on(f);
+    for (const f of [0.5, 0.3, 0.7]) for (const dy of LABEL_STEPS) yield {x: on(f).x, y: on(f).y + dy};
+    const strip = FOOT.y + FOOT.h + (ROW_H - H - FOOT.h) / 2;
+    const ys = [...new Set(snap.modules.flatMap(m => { const r = boxRect(m.label); return r ? [r.y + H + strip, r.y + H + strip - ROW_H] : []; }))]
+      .sort((p, q) => Math.abs(p - mid.y) - Math.abs(q - mid.y)).slice(0, 6);
+    for (const y of ys) for (const dx of [0, -90, 90, -180, 180, -270, 270]) yield {x: mid.x + dx, y};
+  }
+  /* first a spot clear of boxes and labels; failing that (a crowded map, a
+     dragged box) the first one clear of the boxes; only then the middle */
+  let second = null, best = null;
+  for (const p of spots()) {
+    const bb = at(p), free = offBoxes(bb);
+    if (free && offLabels(bb)) { best = p; break; }
+    if (free && !second) second = p;
+  }
+  const bb = at(best || second || mid);
+  placed.push({x: bb.x, y: bb.y, w: bb.width, h: bb.height});
+}
+
+/* Tracing: point at a box (or open it) and its arrows turn to full ink, with
+   the files each one reaches written on it; everything else steps back.
+   An arrow of a box an agent is editing runs (.flow) whether traced or not. */
+let hover = null;
+function applyTrace(){
+  if (!snap) return;
+  const at = gesture && gesture.kind === "box" ? null : hover || ui.open;
+  const touches = g => !!at && (g.dataset.from === at || g.dataset.to === at);
+  const near = new Set(at ? [at] : []);
+  document.querySelectorAll("#edges .edge").forEach(g => { if (touches(g)) { near.add(g.dataset.from); near.add(g.dataset.to); } });
+  const busy = new Set(snap.modules.filter(pulsing).map(m => m.label));
+  /* a traced label whose text does not change (a claim arrow reaches no files)
+     keeps its spot: the wider labels must stay clear of it */
+  const placed = [], shafts = Object.create(null);
+  document.querySelectorAll("#edge-labels .edge-label").forEach(g => {
+    if (!touches(g) || g.dataset.long !== g.dataset.short) return;
+    const bb = g.querySelector("text").getBBox(); placed.push({x: bb.x, y: bb.y, w: bb.width, h: bb.height});
+  });
+  document.querySelectorAll("#edges .edge, #edge-labels .edge-label").forEach(g => {
+    const hot = touches(g), key = g.dataset.from + "\n" + g.dataset.to + "\n" + g.dataset.label;
+    g.classList.toggle("hot", hot);
+    if (g.classList.contains("edge")) { g.classList.toggle("flow", busy.has(g.dataset.from) || busy.has(g.dataset.to)); shafts[key] = g.querySelector(".shaft"); return; }
+    const t = g.querySelector("text"), want = hot ? g.dataset.long : g.dataset.short;
+    const moved = hot && want !== g.dataset.short && g.dataset.traceAt !== at;     /* traced from another box: other boxes are lit now */
+    if (t.textContent === want && !moved) return;
+    t.textContent = want; g.dataset.traceAt = hot ? at : "";
+    /* the long label is wider: find it a clear spot again; the short one goes back to its own */
+    if (hot && shafts[key]) placeLabel(t, shafts[key], {x: +g.dataset.midX, y: +g.dataset.midY}, placed, near);
+    else { t.setAttribute("x", g.dataset.x); t.setAttribute("y", g.dataset.y); }
+    fitLabel(g);
+  });
+  document.querySelectorAll("#boxes .box").forEach(g => g.classList.toggle("hot", near.has(g.dataset.module)));
+  $("#canvas").classList.toggle("trace", !!at);
+}
+
+/* the first look at a project: slabs rise in column by column, then the arrows
+   fade in. ?static=1 and reduced motion skip it. */
+function entrance(d){
+  if (SETTLE) return;
+  /* hide first, with no transition: the boxes were measured while they were
+     drawn, so a plain class change would fade them OUT from full ink (and a
+     delayed one would never hide them at all) */
+  const groups = [...document.querySelectorAll("#boxes .box")], bodies = groups.map(g => g.querySelector(".body"));
+  const arrows = [...document.querySelectorAll("#edges .edge, #edge-labels .edge-label")];
+  [...bodies, ...arrows].forEach(n => { n.style.transition = "none"; });
+  groups.forEach(g => g.classList.add("pre"));
+  arrows.forEach(a => a.classList.add("pre"));
+  void $("#world").getBoundingClientRect();          /* the hidden state is the starting point */
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    groups.forEach((g, i) => {
+      const m = d.modules.find(x => x.label === g.dataset.module), slot = (m && m.slot) || {lane: 0, row: 0};
+      bodies[i].style.transition = ""; bodies[i].style.transitionDelay = (80 + slot.lane * 110 + slot.row * 40) + "ms";
+      g.classList.remove("pre");
+    });
+    setTimeout(() => bodies.forEach(b => { b.style.transitionDelay = ""; }), 1600);
+    setTimeout(() => arrows.forEach(a => { a.style.transition = ""; a.classList.remove("pre"); }), 520);
+  }));
+}
+
+/* the plan step shown on the map (ui.plan + ui.step), or null */
+function focusStep(){
+  if (!snap || !ui.step || ui.view !== "modules") return null;
+  /* the step belongs to the plan it was opened from (ui.stepPlan). ui.plan can
+     change under it: the Plan view falls back to another plan when one leaves
+     the feed, and that plan may have a step of the same name. Then the focus ends. */
+  const p = (snap.plans || []).find(x => x.ticket === ui.stepPlan), s = p && p.steps.find(x => x.id === ui.step);
+  if (!s) { ui.step = ""; ui.stepPlan = ""; writeUrl(); return null; }
+  return {plan: p, step: s};
+}
+/* what is lit: the boxes of one plan step when a step is shown on the map,
+   else the boxes of the ticket in the filter, else every box */
+function applyTicket(){
+  const f = focusStep(), t = ui.ticket;
+  const inT = new Set(f ? f.step.modules || [] : t ? snap.modules.filter(m => (m.tickets || []).includes(t)).map(m => m.label) : []);
+  const some = f ? inT.size > 0 : !!t;
+  document.querySelectorAll("#boxes .box").forEach(g => {
+    g.classList.toggle("dim", some && !inT.has(g.dataset.module));
+    g.classList.toggle("lit", !!f && inT.has(g.dataset.module));
+  });
+  document.querySelectorAll("#edges .edge, #edge-labels .edge-label")
+    .forEach(g => g.classList.toggle("dim", some && !(inT.has(g.dataset.from) && inT.has(g.dataset.to))));
+  const bar = $("#focus");
+  bar.hidden = !f;
+  StepFlow.render(f);
+  if (f) {
+    const n = f.step.n != null ? String(f.step.n).padStart(2, "0") : "side";
+    const html = '<span class="n">' + esc(f.plan.ticket) + " · " + esc(n) + '</span> <b>' + esc(f.step.title) + '</b> <span class="step-count">· ' +
+      (inT.size ? "changes " + plural(inT.size, "box", "boxes") : "lists no file on this map") + "</span>";
+    const sp = bar.querySelector("span"); if (sp.dataset.html !== html) { sp.innerHTML = html; sp.dataset.html = html; }
+    bar.dataset.plan = f.plan.ticket; bar.dataset.step = f.step.id;
+  }
+}
+/* from a box's drawer into the Plan view, on one step, with its sheet open */
+function gotoStep(ticket, step){
+  closePanel();
+  ui.plan = ticket; ui.step = "";
+  Plan.choose("plan");
+  if (Plan.stepOf(step)) Plan.open(step);
+}
+
+let pulseTimer = null;
+function stopPulses(){ clearTimeout(pulseTimer); pulseTimer = null; }
+function schedulePulses(){
+  stopPulses();
+  if (!snap) return;
+  const ends = snap.modules.filter(pulsing).map(m => m.last_touch + (snap.pulse_seconds || 8) - serverNow());
+  if (!ends.length) return;
+  pulseTimer = setTimeout(() => {
+    if (!snap) return;                  /* a project switch cleared the map: nothing to repaint */
+    snap.modules.forEach(m => { const g = $("#boxes").querySelector('.box[data-module="' + CSS.escape(m.label) + '"]'); if (g) setSub(g, m); });
+    applyTrace();
+    schedulePulses();
+  }, Math.max(50, Math.min(...ends) * 1000 + 30));
+}
+
+function fillSelect(sel, options, value){
+  const html = options.map(([v, label]) => '<option value="' + esc(v) + '"' + (v === value ? " selected" : "") + ">" + esc(label) + "</option>").join("");
+  if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+  sel.value = value;
+}
+
+function render(d){
+  const first = !snap || snap.project !== d.project;
+  snap = d;
+  setControls(true);
+  ui.project = d.project;
+  if (ui.ticket && !d.tickets.some(t => t.ticket === ui.ticket)) ui.ticket = "";
+  fillSelect($("#m-project"), d.projects.map(p => [p, p]), d.project);
+  fillSelect($("#m-ticket"), [["", "All tickets"]].concat(d.tickets.map(t => [t.ticket, t.ticket + (t.title ? " · " + t.title : "")])), ui.ticket);
+  if (typeof Plan !== "undefined" && Plan.take(d, first)) {
+    if (!$("#step-flow").hidden) StepFlow.render(null);
+    writeUrl(); return;
+  }   /* the plan view drew the page */
+  $("#m-count").textContent = plural(d.modules.length, "box", "boxes") + " · " + plural(d.lanes.length, "column", "columns") + " · " + plural(d.edges.length, "arrow", "arrows");
+  if (first) { $("#boxes").textContent = ""; hover = null; fitView(d, false, $("#canvas").clientWidth < 650); }
+  const keep = new Set(d.modules.map(m => m.label));
+  document.querySelectorAll("#boxes .box").forEach(g => { if (!keep.has(g.dataset.module)) g.remove(); });
+  drawLanes();
+  const captions = StepFlow.captions(d);
+  d.modules.forEach(m=>drawBox(m, captions.get(m.label)));
+  drawEdges();
+  applyTicket();
+  if (first) entrance(d);
+  schedulePulses();
+  $("#empty").hidden = d.modules.length > 0;
+  $("#empty").textContent = d.ok === false ? "Could not read the map: " + (d.error || "") : "Nothing on the map yet.";
+  $("#notes").innerHTML = (d.invalid || []).map(i => '<div class="note" data-invalid="' + esc(i.kind) + '">' +
+    esc(i.kind === "claim" ? "Claim " : i.kind === "plan" ? "Plan " : "Record ") + esc(i.file) + " could not be read: " + esc((i.errors || []).slice(0, 2).join("; ")) + "</div>").join("");
+  if (typeof Plan !== "undefined") Plan.after(d);
+  writeUrl();
+  if (ui.open) { if (modByLabel(ui.open)) fillPanel(); else closePanel(); }
+}
+
+function writeUrl(){
+  const q = new URLSearchParams(); q.set("project", ui.project); if (ui.ticket) q.set("ticket", ui.ticket);
+  if (ui.plan) q.set("plan", ui.plan);
+  if (ui.view) q.set("view", ui.view);
+  if (typeof Studio !== "undefined") Studio.url(q,ui.view);
+  if (ui.view && ui.step) { q.set("plan", ui.stepPlan); q.set("step", ui.step); if (ui.locate) q.set("locate",ui.locate === "all" ? "all" : "1"); }
+  if (ui.still) q.set("static", "1");      /* a refresh keeps the still page (no entrance) */
+  if (ui.payloads) q.set("payloads", "1");
+  if (typeof Plan !== "undefined" && Plan.flat) q.set("flat", "1");
+  history.replaceState(null, "", "/map?" + q);
+}
+
+/* ── the drawer ──────────────────────────────────────── */
+function recordsOf(m){
+  return (m.records || []).map(ref => ({ref, rec: snap.records.find(r => r._source.file === ref.file && r._source.repo === ref.repo)})).filter(x => x.rec);
+}
+function storyOf(r){
+  const s = r.story || {};
+  return s.as && s.i_can_now ? '<p class="story">As ' + esc(s.as) + ', I can now <em>' + esc(s.i_can_now) + '</em>' + (s.so_that ? ' so that ' + esc(s.so_that) : '') + '.</p>' : '<p class="story">No user story written yet.</p>';
+}
+/* every copy of a record is listed, one per checkout (main and each
+   worktree), so the eyebrow names the checkout it was read from */
+function recHead(r){
+  return '<div class="eyebrow">' + esc(r.ticket) + (r.date ? " · " + esc(r.date) : "") + (r._draft ? " · draft record" : "") +
+    (r._checkout_name ? ' · <span data-checkout="' + esc(r._checkout_name) + '">in ' + esc(r._checkout_name) + '</span>' : '') +
+    '</div><h3>' + esc(r.title || r.ticket) + '</h3>';
+}
+/* the box's claim while its own ticket has no record yet: shown above the
+   older tickets' stories, so a planned box never opens on history only */
+const openClaim = (m, recs) => m.claim && !recs.some(x => x.rec.ticket === m.claim.ticket) ? m.claim : null;
+function claimBlock(m, c){
+  return '<div class="rec" data-claim="' + esc(c.ticket) + '"><div class="eyebrow">' + esc(c.ticket) + ' · planned' + (m.stale ? " · stale" : "") + '</div><h3>' + esc(c.title || c.feature || m.label) + '</h3>' +
+    '<p class="story">Claimed by ' + esc(c.agent || "an agent") + (c.feature ? ' for <em>' + esc(c.feature) + '</em>' : '') + '.</p><p class="note">No change record yet.</p></div>';
+}
+/* the plans that touch this box: each step is a way into the Plan view */
+function plansBlock(m){
+  return (m.plans || []).map(p => '<div class="plans" data-plan="' + esc(p.ticket) + '"><div class="eyebrow">' + esc(p.ticket) + ' · plan</div><h3>' + esc(p.title || p.ticket) + '</h3>' +
+    p.steps.map(s => '<button type="button" class="step" data-goto-plan="' + esc(p.ticket) + '" data-goto-step="' + esc(s.id) + '"><span class="n">' +
+      (s.n != null ? esc(String(s.n).padStart(2, "0")) : "side") + '</span><span>' + esc(s.title) + '</span><span class="go">Open in the plan →</span></button>').join("") + '</div>').join("");
+}
+function paneStory(m, recs){
+  const c = openClaim(m, recs), plans = plansBlock(m);
+  if (!recs.length && !c) return plans + '<p class="note">Found by reading the imports. No ticket has touched this module yet.</p>';
+  return plans + (c ? claimBlock(m, c) : '') + recs.map(({rec}) => '<div class="rec">' + recHead(rec) + storyOf(rec) + '</div>').join("");
+}
+function paneFilesFor(m, recs){
+  if (!recs.length) return '<p class="note">No change record yet, so no files.</p>';
+  return recs.map(({ref, rec}) => '<div class="rec">' + recHead(rec) + ref.files.map(path => {
+    const f = rec.files.find(x => x.path === path) || {path};
+    const src = "/api/map/diff?repo=" + encodeURIComponent(rec._source.repo) + "&file=" + encodeURIComponent(rec._source.file) + "&path=" + encodeURIComponent(path);
+    const key = src + "|" + JSON.stringify(rec._diff_range || rec.commits || []);
+    return '<div class="file"><div class="fh">' + esc(path) + (f.change ? ' <span class="chip">' + esc(f.change) + '</span>' : '') +
+      '</div>' +
+      (f.reason ? '<div class="why">' + esc(f.reason) + '</div>' : '') +
+      '<pre class="diff" data-diff-src="' + esc(src) + '" data-diff-key="' + esc(key) + '"' +
+      (rec.branch && !(rec.commits || []).length && !rec._diff_range ? ' data-no-cache="1"' : '') + '>Loading the diff…</pre></div>';
+  }).join("") + '</div>').join("");
+}
+/* a draft's logs and clips: the proof route serves them only for complete
+   records, so say when they will open instead of a control that fails */
+function draftProof(r){
+  return '<div class="note">Draft record: logs and clips open once the record is complete.</div>' +
+    r.proof.items.map(i => '<div class="row"><span class="k">' + esc(i.kind.replace(/_/g, " ")) + '</span><span class="v">' + esc(i.note) + '<small>' +
+      (isShot(i) || isDrawing(i) || isUrl(i.ref) ? proofRef(i, r._source) : '<code data-draft-ref>' + esc(i.ref) + '</code>') + '</small></span></div>').join("");
+}
+function paneProofFor(m, recs){
+  if (!recs.length) return '<p class="note">No change record yet, so no proof.</p>';
+  return recs.map(({rec}) => '<div class="rec">' + recHead(rec) + (rec.proof && rec.proof.items.length ? (rec._draft ? draftProof(rec) : paneProof(rec)) : '<p class="note">No proof listed yet.</p>') + '</div>').join("");
+}
+function paneReviewFor(m, recs){
+  if (!recs.length) return '<p class="note">No change record yet, so no review.</p>';
+  return recs.map(({rec}) => '<div class="rec">' + recHead(rec) + (rec._draft ? '<p class="note">Not reviewed yet.</p>' : paneReview(rec)) + '</div>').join("");
+}
+const TABS = {story: paneStory, files: paneFilesFor, proof: paneProofFor, review: paneReviewFor};
+const COUNTS = {story: (m, r) => r.length + (openClaim(m, r) ? 1 : 0), files: (m, r) => r.reduce((n, x) => n + x.ref.files.length, 0),
+                proof: (m, r) => r.reduce((n, x) => n + ((x.rec.proof || {}).items || []).length, 0),
+                review: (m, r) => r.reduce((n, x) => n + ((x.rec.review || {}).findings || []).length, 0)};
+
+function fillPanel(){
+  const m = modByLabel(ui.open), recs = recordsOf(m);
+  $("#p-title").textContent = m.label;
+  $("#p-meta").innerHTML = '<span class="chip" data-state="' + esc(m.state || "none") + '">' + esc(m.state || "from the imports") + '</span> ' +
+    (m.edited_after_proof ? '<span class="chip warn">edited since proof</span> ' : '') +
+    '<span class="eyebrow">' + esc(m.feature) + (m.tickets.length ? ' · ' + esc(m.tickets.join(", ")) : '') + '</span>';
+  /* everything the drawer draws: the box's fields and each whole record
+     (commits, branch, story, file reasons too), less the server's own timings */
+  const sig = JSON.stringify([m.state, m.stale, m.edited_after_proof, m.feature, m.tickets, m.records, m.claim, m.plans, recs.map(x => x.rec)],
+                             (k, v) => ["_mtime", "_proof_time", "_proof_watch", "_content_now", "_content_watch"].includes(k) ? undefined : v);
+  document.querySelectorAll("#panel .tab").forEach(t => { t.querySelector(".n").textContent = COUNTS[t.dataset.tab](m, recs); });
+  if ($("#panel").dataset.sig === sig) return;        /* the feed sent the same data: keep open logs and scroll */
+  $("#panel").dataset.sig = sig;
+  for (const [k, fn] of Object.entries(TABS)) $('#panel .pane[data-pane="' + k + '"]').innerHTML = fn(m, recs);
+  showTab(ui.tab);
+}
+const LOADS = new Set(["files", "code", "step"]);     /* panes with lazily read text: diffs, files, a plan step's captured payload */
+function showTab(name){
+  if (LOADS.has(name) && ui.tab !== name) {
+    document.querySelectorAll('#panel pre.diff[data-no-cache]').forEach(pre => { delete pre.dataset.loaded; });
+  }
+  ui.tab = name;
+  document.querySelectorAll("#panel .tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
+  document.querySelectorAll("#panel .pane").forEach(p => p.hidden = p.dataset.pane !== name);
+  if (LOADS.has(name)) loadDiffs();
+}
+let drawerOpener = null;
+function openPanel(label, opener = null){
+  drawerOpener = opener;
+  ui.open = label; $("#panel").dataset.sig = ""; $("#panel").hidden = false;
+  document.querySelectorAll("#boxes .box").forEach(g => g.classList.toggle("selected", g.dataset.module === label));
+  fillPanel(); showTab(ui.tab); applyTrace(); refitSoon();
+}
+function closePanel(event){
+  const returnFocus = (event?.currentTarget === $("#p-close") || $("#panel").contains(document.activeElement)) &&
+    (drawerOpener?.isConnected ? drawerOpener : $("#step-flow").hidden ? $("#boxes .box.selected") : $("#step-flow"));
+  drawerOpener = null;
+  ui.open = null; $("#panel").hidden = true;
+  if (returnFocus) returnFocus.focus({preventScroll:true});
+  document.querySelectorAll("#boxes .box.selected").forEach(g => g.classList.remove("selected"));
+  applyTrace(); refitSoon();
+}
+/* The Files tab can list 40 files. Each diff loads when its row scrolls into
+   view, at most DIFF_LIMIT at a time, and a file whose commit range has not
+   changed is not fetched again (EST-296 review r1). */
+const DIFF_LIMIT = 3, diffCache = new Map();
+let diffQueue = [], diffActive = 0, diffObserver = null;
+window.__diffStats = {max: 0, fetched: 0};
+function loadDiffs(){
+  if (diffObserver) diffObserver.disconnect();
+  diffQueue = diffQueue.filter(pre => pre.isConnected);
+  const pres = [...document.querySelectorAll('#panel pre.diff[data-diff-src]:not([data-loaded])')];
+  if (!window.IntersectionObserver) { pres.forEach(queueDiff); return; }
+  diffObserver = new IntersectionObserver(entries => entries.forEach(en => {
+    if (en.isIntersecting) { diffObserver.unobserve(en.target); queueDiff(en.target); }
+  }), {root: $("#panel .panes"), rootMargin: "200px"});
+  pres.forEach(p => diffObserver.observe(p));
+}
+function queueDiff(pre){
+  if (pre.dataset.loaded) return;
+  pre.dataset.loaded = "queued"; diffQueue.push(pre); pumpDiffs();
+}
+function pumpDiffs(){
+  while (diffActive < DIFF_LIMIT && diffQueue.length) {
+    const pre = diffQueue.shift();
+    if (!pre.isConnected) continue;                      /* the drawer was redrawn meanwhile */
+    diffActive++; window.__diffStats.max = Math.max(window.__diffStats.max, diffActive);
+    loadDiff(pre).finally(() => { diffActive--; pumpDiffs(); });
+  }
+}
+async function loadDiff(pre){
+  {
+    pre.dataset.loaded = "1";
+    try {
+      const key = pre.dataset.diffKey || pre.dataset.diffSrc;
+      let d = pre.dataset.noCache ? null : diffCache.get(key);
+      if (!d) {
+        window.__diffStats.fetched++;
+        d = await (await fetch(pre.dataset.diffSrc)).json();
+        if (d.ok && !pre.dataset.noCache) { if (diffCache.size > 200) diffCache.clear(); diffCache.set(key, d); }
+      }
+      if (pre.dataset.kind === "source") { pre.textContent = d.ok ? d.text : "Could not read the file: " + d.error; return; }
+      if (!d.ok) { pre.textContent = "No diff: " + d.error; return; }
+      if (!d.diff) { pre.textContent = "This file did not change in the record's commits."; return; }
+      pre.innerHTML = d.diff.split("\n").map(l => {
+        const c = l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : l.startsWith("@@") ? "hunk" : "";
+        return c ? '<span class="' + c + '">' + esc(l) + '</span>' : esc(l);
+      }).join("\n");
+      pre.dataset.diffLines = String(d.diff.split("\n").length);
+    } catch (e) { pre.textContent = "Could not load the diff: " + e; }
+  }
+}
+document.querySelectorAll("#panel .tab").forEach(t => t.addEventListener("click", () => showTab(t.dataset.tab)));
+$("#p-close").addEventListener("click", closePanel);
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#lightbox").hidden) $("#lightbox").hidden = true; else closePanel(); } });
+$("#lightbox").addEventListener("click", () => $("#lightbox").hidden = true);
+document.addEventListener("toggle", async ev => {            /* logs load the first time they are opened */
+  const d = ev.target; if (!d.matches || !d.matches("details.log") || !d.open || d.dataset.loaded) return;
+  d.dataset.loaded = "1"; const pre = d.querySelector("pre");
+  try { const res = await fetch(d.dataset.src); pre.textContent = res.ok ? await res.text() : "Could not read this file (" + res.status + ")."; }
+  catch (e) { pre.textContent = "Could not read this file: " + e; }
+}, true);
+$("#panel").addEventListener("click", async ev => {
+  const go = ev.target.closest("[data-goto-step]");
+  if (go) { gotoStep(go.dataset.gotoPlan, go.dataset.gotoStep); return; }
+  const z = ev.target.closest("[data-zoom-src]");
+  if (z) { const lb = $("#lightbox"); lb.querySelector("img").src = z.dataset.zoomSrc; lb.hidden = false; return; }
+});
+
+/* ── pan, zoom, drag ─────────────────────────────────── */
+const toWorld = (cx, cy) => { const r = $("#canvas").getBoundingClientRect(); return {x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k}; };
+let gesture = null;
+function startDrag(e){
+  if (e.button !== 0) return;
+  e.stopPropagation();
+  endGlide();                           /* mid-glide the box is not where the view says: end it before the grab is measured */
+  const g = e.currentTarget, m = g.dataset.step ? Plan.stepOf(g.dataset.step) : modByLabel(g.dataset.module); if (!m) return;
+  const p = toWorld(e.clientX, e.clientY);
+  gesture = {kind: "box", g, m, dx: p.x - m.x, dy: p.y - m.y, sx: e.clientX, sy: e.clientY, moved: false};
+  g.setPointerCapture(e.pointerId);
+}
+$("#canvas").addEventListener("pointerdown", e => {
+  if (e.button !== 0 || e.target.closest(".box")) return;
+  endGlide();
+  gesture = {kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false};
+  $("#canvas").classList.add("panning");
+});
+window.addEventListener("pointermove", e => {
+  if (!gesture) return;
+  if (Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) > 3) gesture.moved = true;
+  if (!gesture.moved) return;
+  if (gesture.kind === "pan") { view.fitted = false; view.x = gesture.vx + e.clientX - gesture.sx; view.y = gesture.vy + e.clientY - gesture.sy; applyView(); return; }
+  const p = toWorld(e.clientX, e.clientY), x = Math.round(p.x - gesture.dx), y = Math.round(p.y - gesture.dy);
+  gesture.g.classList.add("dragging");
+  gesture.g.dataset.dragX = x; gesture.g.dataset.dragY = y;
+  gesture.g.setAttribute("transform", `translate(${x} ${y})`);
+  if (gesture.g.dataset.step) Plan.drawHops(); else { drawEdges(); applyTicket(); }
+});
+window.addEventListener("pointerup", async e => {
+  const g0 = gesture; gesture = null;
+  if (!g0) return;
+  $("#canvas").classList.remove("panning");
+  if (g0.kind === "pan") { if (!g0.moved) closePanel(); return; }
+  g0.g.classList.remove("dragging");
+  applyTrace();                         /* tracing was off while the box moved */
+  if (!g0.moved) {                      /* a click, not a drag: open the box */
+    if (g0.g.dataset.step) Plan.open(g0.g.dataset.step); else openPanel(g0.m.label);
+    return;
+  }
+  if (!snap) return;                    /* the project changed mid-drag */
+  const x = +g0.g.dataset.dragX, y = +g0.g.dataset.dragY;
+  g0.m.x = x; g0.m.y = y;                    /* keep it there until the feed confirms */
+  delete g0.g.dataset.dragX; delete g0.g.dataset.dragY;
+  try {
+    const d = await (await fetch("/api/action/map/layout", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(g0.g.dataset.step ? {repo: snap.repo, plan: Plan.ticket, step: g0.g.dataset.step, x, y} : {repo: snap.repo, module: g0.m.label, x, y})})).json();
+    if (!d.ok) toast("Could not save the position: " + d.error, false);
+  } catch (err) { toast("Could not save the position: " + err, false); }
+});
+$("#canvas").addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = $("#canvas").getBoundingClientRect();
+  zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+}, {passive:false});
+function zoomBy(factor, cx, cy){
+  endGlide();
+  /* view.min is fixed by the last fit: 0.3, or the scale that shows a whole
+     wide plan. It never follows the current zoom, so zooming in and back
+     out returns to the fitted view (review r2 on plan-first) */
+  const k = Math.min(2.5, Math.max(view.min ?? 0.3, view.k * factor));
+  view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; view.fitted = false;
+  applyView();
+}
+function zoomCentre(factor){
+  const r = $("#canvas").getBoundingClientRect();
+  const room = r.width - ($("#panel").hidden ? 0 : $("#panel").offsetWidth);
+  zoomBy(factor, room / 2, r.height / 2);
+}
+$("#zoom-in").onclick = () => zoomCentre(1.2);
+$("#zoom-out").onclick = () => zoomCentre(1/1.2);
+$("#zoom-fit").onclick = () => { if (snap) fitView(snap, false, true); };
+
+/* ── the live feed ───────────────────────────────────── */
+/* feedGen numbers the project selections. Every poll, feed and callback
+   carries the number it started under and is ignored once the developer has picked
+   another project, so a late answer for the old project cannot pull the
+   page back to it (EST-296 review r1). */
+let es = null, pollTimer = null, feedErrors = 0, feedGen = 0;
+function setLive(mode, text){ $("#m-live").dataset.mode = mode; $("#m-live span").textContent = text || mode; }
+function take(d, gen){
+  if (gen !== feedGen || !d) return;
+  if (d.ok === false) {
+    lastSeq = -1;
+    render({...d, project: ui.project, projects: snap ? snap.projects : [], tickets: [], modules: [],
+            edges: [], lanes: [], records: [], invalid: []});
+    setLive("polling", "read failed");
+    return;
+  }
+  if (snap && snap.ok !== false && d.project === snap.project && d.seq <= lastSeq) return;
+  clockOffset = d.now - Date.now() / 1000;
+  lastSeq = d.seq; render(d);
+}
+async function poll(gen = feedGen){
+  try {
+    const d = await (await fetch("/api/map?project=" + encodeURIComponent(ui.project))).json();
+    take(d, gen);
+  } catch (e) { if (gen === feedGen) setLive("polling", "polling (offline)"); }
+}
+function stopFeed(){
+  if (es) { es.close(); es = null; }
+  clearInterval(pollTimer); pollTimer = null;
+}
+function startPolling(gen = feedGen){
+  if (gen !== feedGen) return;
+  setLive("polling", "polling"); clearInterval(pollTimer);
+  pollTimer = setInterval(() => poll(gen), 3000); poll(gen);
+}
+function connect(gen = feedGen){
+  if (gen !== feedGen) return;
+  stopFeed(); feedErrors = 0;
+  if (!window.EventSource) return startPolling(gen);
+  const src = new EventSource("/api/map/stream?project=" + encodeURIComponent(ui.project));
+  es = src;
+  src.addEventListener("map", e => { if (gen !== feedGen) return; feedErrors = 0; setLive("stream", "live"); take(JSON.parse(e.data), gen); });
+  src.onopen = () => { if (gen === feedGen) setLive("stream", "live"); };
+  src.onerror = () => {
+    if (gen !== feedGen) { src.close(); return; }
+    feedErrors++;
+    if (feedErrors >= 2) { src.close(); if (es === src) es = null; startPolling(gen); } else setLive("connecting", "reconnecting");
+  };
+}
+/* The old project's map stays on screen until the new snapshot arrives.
+   Its boxes and the ticket filter are disabled meanwhile, and its pulse
+   timer is cancelled, so nothing reads the cleared snapshot (EST-296
+   review r6: a pulse timer fired after a switch and threw a page error). */
+function setControls(on){
+  $("#m-ticket").disabled = !on;
+  $("#flow-picker").disabled = !on;
+  $("#overview").inert = !on;
+  $("#map-messages").inert = !on;
+  $("#canvas").classList.toggle("switching", !on);
+}
+function switchProject(name){
+  const gen = ++feedGen;
+  stopFeed(); stopPulses(); setControls(false); gesture = null;
+  ui.project = name; ui.ticket = ""; ui.plan = ""; ui.step = ""; ui.stepPlan = ""; ui.locate = false; lastSeq = -1; snap = null; closePanel();
+  setLive("connecting", "connecting");
+  return poll(gen).then(() => connect(gen));
+}
+$("#m-project").addEventListener("change", e => switchProject(e.target.value));
+$("#m-ticket").addEventListener("change", e => {
+  if (ui.step) closePanel();
+  ui.ticket = e.target.value; ui.step = ""; ui.stepPlan = ""; applyTicket(); writeUrl();
+});   /* the picker takes over from a shown step */
+StepFlow.bind();
+ProjectViews.bind();
+$("#m-plan").addEventListener("change", e => Plan.pick(e.target.value));
+document.querySelectorAll("#m-view button[data-view]").forEach(b => b.addEventListener("click", () => Plan.choose(b.dataset.view)));
+
+applyView();
+$("#empty").hidden = false;
+{ const gen = feedGen; poll(gen).then(() => connect(gen)); }
+</script>
+</body>
+</html>
