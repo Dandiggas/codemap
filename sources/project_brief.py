@@ -95,7 +95,8 @@ def matches(folder, repo):
 
 def git(repo, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0",
+               GIT_CEILING_DIRECTORIES=str(repo.resolve().parent))
     return subprocess.run(["git", "--no-optional-locks", "--no-replace-objects", "-c",
                            "core.fsmonitor=false", "-C", str(repo), *args], capture_output=True,
                           timeout=1.5, check=True, env=env).stdout.decode("utf-8", "replace")

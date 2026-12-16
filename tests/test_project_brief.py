@@ -172,3 +172,16 @@ def test_mixed_registration_and_foreign_git(tmp_path, monkeypatch):
     assert server.dispatch("GET", route+"alpha-old", b"", HEADERS)[0] == 404
     from sources import project_brief as pb
     assert pb.build(other, {})["warnings"] == ["Could not read recent commits."]
+
+
+def test_broken_child_cannot_read_parent_history(tmp_path, monkeypatch):
+    repo, _, _ = configure(tmp_path, monkeypatch)
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=Test", "-c",
+                    "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+                    "commit", "-q", "--allow-empty", "-m", "Parent only"], check=True)
+    (repo / ".git").mkdir()
+    code, data = server.dispatch("GET", "/api/map/brief?project=alpha", b"", HEADERS)
+    assert code == 200 and "Parent only" not in json.dumps(data)
+    assert data["warnings"] == ["Could not read recent commits."]
+    assert data["notes"]
