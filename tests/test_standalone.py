@@ -62,3 +62,10 @@ def test_project_and_write_boundaries(service):
     assert service("/api/map/checks", "POST")[0] == 403
     assert service("/api/action/map/plan-accept", "POST")[0] == 403
     assert service("/api/map/live?kind=observe&project=unknown")[0] == 404
+
+
+def test_brief_rejects_foreign_host_and_origin(service):
+    path = "/api/map/brief?project=orders-web"
+    for headers in [{"Host": "other.invalid"}, {"Origin": "https://other.invalid"}, {"Sec-Fetch-Site": "cross-site"}]:
+        assert service(path, headers={"X-CodeMap": "brief", **headers})[0] == 403
+    assert service(path, headers={"X-CodeMap": "brief"})[0] == 200

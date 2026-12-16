@@ -18,7 +18,10 @@ def main():
         help="Allow approved tests in this trusted --repo folder to run as your user.",
     )
     parser.add_argument("--edit-plans", action="store_true", help="Allow explicit updates to plans in selected folders.")
+    parser.add_argument("--context", type=Path, help="Private project settings for the Brief view.")
     args = parser.parse_args()
+    if args.context:
+        os.environ["CODEMAP_CONTEXT_FILE"] = str(args.context.expanduser().resolve())
     if not args.repo:
         root = Path(__file__).resolve().parents[1]
         args.repo = [root / "examples/orders-web", root / "sources/orders_lab", root / "examples/orders-demo"]

@@ -98,6 +98,13 @@ const ProjectViews = (() => {
       '<div class="ov-edges">'+(rows||'<p>No connections to another part in this map.</p>')+'</div></section>';
   }
   function render(d,view){
+    if(view==="brief"){
+      if(current!=="brief") reset();
+      current="brief";
+      ProjectBrief.render(d);
+      return;
+    }
+    if(current==="brief") reset();
     const p=list(d.plans).find(p=>p.ticket===ui.plan);
     const step=ui.plan===ui.stepPlan && ui.step ? p?.steps.find(s=>s.id===ui.step) : null;
     if(!step){ ui.step=ui.stepPlan=''; }
@@ -162,6 +169,7 @@ const ProjectViews = (() => {
       return !!change;
     }
     root.onchange=e=>{
+      if(ui.view==="brief")return;
       if(!snap) return;
       if(studioAction(e.target))return;
       if(Infra.select(e.target)){render(snap,ui.view);return;}
@@ -170,6 +178,7 @@ const ProjectViews = (() => {
       render(snap,ui.view); writeUrl();
     };
     root.onclick=e=>{
+      if(ui.view==="brief")return;
       const b=e.target.closest('button');
       if(!b || !snap) return;
       if(studioAction(b))return;

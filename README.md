@@ -61,3 +61,42 @@ npx playwright install chromium webkit
 The browser tests use example projects and write screenshots to `verification/`.
 
 Studio replaces the original HTML exporter. The [last exporter version](https://github.com/Dandiggas/codemap/tree/2a6dd81017424818e681c55c9a8dbe71626babe8) remains in the project history.
+
+## Open the project brief
+
+Select **Brief** to see recent commits, changed files and direct connections in the map.
+Open **Agent brief** to check the shorter text an agent can receive.
+Select **Refresh** after updating notes or starting another session.
+
+Keep private settings outside the project. Select trusted folders and Markdown files by absolute path.
+For example, save this as `~/.codemap-studio/context.json` and replace the sample paths.
+
+```json
+{
+  "projects": {
+    "/Users/me/work/shop": {
+      "estate_port": 8767,
+      "notes": {"KaiVault": ["/Users/me/notes/Orders.md"]}
+    }
+  }
+}
+```
+
+```sh
+.venv/bin/python scripts/studio.py --repo /Users/me/work/shop --context ~/.codemap-studio/context.json
+```
+
+Omit `estate_port` to skip Agent Estate. Studio reads its local conversation list.
+A matching folder indicates where a session ran. It cannot confirm what a session changed.
+Studio shows up to 12 matching titles. Agent briefs omit titles and transcripts.
+The latest merge compares against its first parent. Studio lists up to 60 changed files.
+
+To connect an agent, install a reviewed copy of `sources/project_brief.py` outside the checkout.
+Supply the working folder in the startup event and pass the settings path to that copy.
+
+```sh
+printf '%s' '{"cwd":"/Users/me/work/shop"}' | CODEMAP_CONTEXT_FILE="$HOME/.codemap-studio/context.json" python3 -I "$HOME/.codemap-studio/project_brief.py"
+```
+
+Register only trusted projects. Agent prompts can include commit titles, file names and excerpts from up to five notes.
+The closest registered folder wins. Register each separate checkout explicitly.

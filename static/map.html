@@ -218,11 +218,13 @@
 <link rel="stylesheet" href="/static/map-infra.css">
 <link rel="stylesheet" href="/static/map-views.css">
 <link rel="stylesheet" href="/static/map-studio.css">
+<link rel="stylesheet" href="/static/map-brief.css">
 </head>
 <body>
 <header class="top">
   <div class="brand"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="var(--gold)" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>CodeMap</div>
   <div id="m-view" role="group" aria-label="View">
+    <button type="button" data-view="brief" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="2" width="12" height="14" rx="2"/><path d="M6 6h6M6 9h6M6 12h3"/></svg>Brief</button>
     <button type="button" data-view="plan" aria-pressed="false"><svg viewBox="0 0 18 18"><rect x="2" y="2" width="5" height="5" rx="1"/><path d="M7 4.5h4q3 0 3 3V11M4 7v6h4"/><rect x="11" y="11" width="5" height="5" rx="1"/></svg>Plan</button>
     <button type="button" data-view="infra" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="2" width="14" height="6" rx="1.5"/><rect x="2" y="10" width="14" height="6" rx="1.5"/><path d="M5 5h1m-1 8h1"/></svg>Infra</button>
     <button type="button" data-view="system" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="6" y="1.5" width="6" height="5" rx="1"/><path d="M9 7v2H4v2m5-2h5v2"/><rect x="1.5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/></svg>System</button>
@@ -357,6 +359,7 @@
 <script src="/static/map-checks.js"></script>
 <script src="/static/map-live.js"></script>
 <script src="/static/map-studio.js"></script>
+<script src="/static/map-brief.js"></script>
 <script src="/static/map-views.js"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -368,7 +371,7 @@ if (window.__desktopHud) document.documentElement.classList.add("desktop-hud");
 
 const params = new URLSearchParams(location.search);
 const ui = {locate: params.get("locate") === "all" ? "all" : params.get("locate") === "1", payloads: params.get("payloads") === "1", project: params.get("project") || "", ticket: params.get("ticket") || "", open: null, tab: "story",
-            plan: params.get("plan") || "", view: ["infra", "system", "journeys", "ci", "history", "modules"].includes(params.get("view")) ? params.get("view") : "",
+            plan: params.get("plan") || "", view: ["brief", "infra", "system", "journeys", "ci", "history", "modules"].includes(params.get("view")) ? params.get("view") : "",
             step: params.get("step") || "", stepPlan: params.get("plan") || "", still: params.has("static")};       /* step: a plan step shown on the map, its boxes lit */
 let snap = null, lastSeq = -1, clockOffset = 0;
 let view = {x: 0, y: 0, k: 1, min: 0.3};   /* min: the wheel's floor, set by each fit */
@@ -1128,6 +1131,7 @@ function setControls(on){
 }
 function switchProject(name){
   const gen = ++feedGen;
+  if (ui.view === "brief") ProjectViews.reset();
   stopFeed(); stopPulses(); setControls(false); gesture = null;
   ui.project = name; ui.ticket = ""; ui.plan = ""; ui.step = ""; ui.stepPlan = ""; ui.locate = false; lastSeq = -1; snap = null; closePanel();
   setLive("connecting", "connecting");

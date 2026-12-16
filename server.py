@@ -108,6 +108,21 @@ def dispatch(method, path, body, headers=None):
             return 400, {"error": "Cannot read the local checks."}
         except ValueError as exc:
             return 400, {"error": str(exc)}
+    if method == "GET" and path == "/api/map/brief":
+        from sources import project_brief
+        if {k.lower(): v for k, v in (headers or {}).items()}.get("x-codemap") != "brief":
+            return 403, {"error": "Use the local Studio controls."}
+        paths = map_stream.projects().get(parse_qs(query).get("project", [""])[0])
+        if not paths or len(paths) != 1:
+            return 404, {"error": "Choose one unambiguous project folder."}
+        repo = Path(paths[0]).resolve()
+        try:
+            projects = project_brief.settings()
+        except (ValueError, TypeError, AttributeError, KeyError, OSError, RuntimeError) as exc:
+            data = project_brief.build(repo, {})
+            data["warnings"].append(f"Check your private project settings ({type(exc).__name__}).")
+            return 200, data
+        return 200, project_brief.build(repo, projects.get(repo, {}), projects=projects)
     if method == "GET" and path == "/api/map/live":
         if _is_cross_site(headers):
             return 403, {"error": "Same origin required."}
@@ -168,11 +183,11 @@ def dispatch(method, path, body, headers=None):
         return map_stream.drawing(q.get("repo", [""])[0], q.get("ticket", [""])[0])
     if method == "GET" and path.startswith("/static/"):       # shared page scripts, the Plan view's CSS and fonts
         name = path[len("/static/"):]
-        if name in {"changes-panes.js", "map-plan.js", "map-flow.js", "map-views.js", "map-infra.js", "map-checks.js", "map-live.js", "map-studio.js"}:
+        if name in {"map-brief.js", "changes-panes.js", "map-plan.js", "map-flow.js", "map-views.js", "map-infra.js", "map-checks.js", "map-live.js", "map-studio.js"}:
             text = map_edges.read_source(Path(__file__).parent, "static/" + name)
             if text is not None:
                 return 200, {"__bytes__": text.encode("utf-8"), "__type__": "text/javascript; charset=utf-8"}
-        if name in {"map-plan.css", "map-flow.css", "map-views.css", "map-infra.css", "map-studio.css"}:
+        if name in {"map-brief.css", "map-plan.css", "map-flow.css", "map-views.css", "map-infra.css", "map-studio.css"}:
             text = map_edges.read_source(Path(__file__).parent, "static/" + name)
             if text is not None:
                 return 200, {"__bytes__": text.encode("utf-8"), "__type__": "text/css; charset=utf-8"}
@@ -347,6 +362,8 @@ def build_handler():
                 return
             data = json.dumps(payload).encode()
             self.send_response(status)
+            if self.path.partition("?")[0] == "/api/map/brief":
+                self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()

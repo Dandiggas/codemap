@@ -34,7 +34,11 @@ def main():
     with TemporaryDirectory() as tmp:
         demo = Path(tmp) / "history-demo"
         history(demo)
-        env = dict(os.environ, CODEMAP_HOME=tmp, CODEMAP_SHOTS=str(out),
+        note = Path(tmp) / "Order history.md"
+        note.write_text("Keep the order number. <img src=x> is plain text.")
+        settings = Path(tmp) / "context.json"
+        settings.write_text(json.dumps({"projects": {str(demo): {"notes": {"Sample": [str(note)]}}}}))
+        env = dict(os.environ, CODEMAP_HOME=tmp, CODEMAP_CONTEXT_FILE=str(settings), CODEMAP_SHOTS=str(out),
                    MAP_STUDIO_OUT=str(out/"studio"), MAP_INFRA_OUT=str(out/"infra"))
         service = subprocess.Popen(
             [sys.executable, "-I", "scripts/studio.py", "--port", str(args.port),
@@ -52,7 +56,7 @@ def main():
                 if sample.get("project") != "orders_lab" or not sample.get("plans"):
                     raise RuntimeError("Missing sample plan.")
             print(f"Ready at {url}. Sample plan loaded.", flush=True)
-            for journey in ("studio", "infra", "live-studio", "checks"):
+            for journey in ("brief", "studio", "infra", "live-studio", "checks"):
                 subprocess.run(["node", f"tests/map-{journey}.cjs"], env=env,
                                cwd=ROOT, check=True, timeout=180)
             subprocess.run([sys.executable, "scripts/proof-receipt.py", "--repo", str(ROOT), "pass"],

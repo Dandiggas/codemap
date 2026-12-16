@@ -16,7 +16,7 @@ If it fails, check the Python environment, Git, Node, Playwright and the two bro
 ## Drive
 
 Run the complete suite. Use the [feature index](features/README.md) to check the controls related to the change.
-Use only sample folders for test approval. Check both browser logs for errors.
+Check the Brief journey in features/brief.md. Use only sample folders for test approval. Check both browser logs for errors.
 
 ## Evidence
 

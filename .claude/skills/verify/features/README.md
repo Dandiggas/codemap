@@ -4,3 +4,4 @@
 - [Infrastructure](infra.md)
 - [Requests and history](history.md)
 - [Plans and checks](checks.md)
+- [Project brief](brief.md)

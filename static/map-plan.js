@@ -206,7 +206,7 @@ const Plan = (() => {
 
   /* ── the view ───────────────────────────────────────── */
   /* Modules when the developer chose it or the project has no plan; else Plan, on the plan in the URL or the newest */
-  const projectViews=["system","infra","journeys","ci","history"];
+  const projectViews=["brief","system","infra","journeys","ci","history"];
   function resolve(d){
     const plans = d.plans || [];
     if (ui.plan && !plans.some(p => p.ticket === ui.plan)) ui.plan = "";
