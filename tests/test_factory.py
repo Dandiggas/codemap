@@ -175,6 +175,8 @@ def test_review_rejection_rebuilds_and_checks_new_snapshot(
                 + "\n" * len(calls)
             )
             return {"files": {"fulfilment.py": edit}}, dict(model="sonnet")
+        if len(calls) == 4:
+            assert packet["previous_findings"] == ["Check again"]
         return dict(
             verdict="pass" if len(calls) == 4 else "fail",
             summary="Check again",
@@ -205,13 +207,13 @@ def test_failed_checks_stop_after_one_correction(shop, factory_shop, monkeypatch
 
     def ask(role, *args):
         calls.append(role)
-        return {"files": {"fulfilment.py": "# broken"}}, {}
+        return {"files": {"fulfilment.py": "# broken " + str(len(calls))}}, {}
 
     monkeypatch.setattr(f.runner, "ask", ask)
     monkeypatch.setattr(
         f.runner,
         "checks",
-        lambda *args: dict(statuses=["unverified"] * 4, issues=[], suites=0),
+        lambda *args: dict(statuses=["failed"] * 4, issues=[], suites=0),
     )
     f.action(shop, prepare(f, shop))
     r = wait_for_run(f, shop)
