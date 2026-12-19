@@ -104,7 +104,10 @@ def test_long_planner_headline_keeps_the_full_rule(shop):
 def factory_shop(shop, monkeypatch):
     from sources import factory
 
+    from unittest.mock import Mock
     monkeypatch.setenv("CODEMAP_FACTORY_REPOS", str(shop))
+    baseline = dict(image="sha256:" + "a" * 64, setup=[], issues=[], suites=0)
+    monkeypatch.setattr(factory.runner, "preflight", Mock(return_value=baseline))
     monkeypatch.setattr(
         factory.runner,
         "checks",
@@ -374,7 +377,9 @@ def test_container_supports_native_test_binaries(monkeypatch, tmp_path):
     monkeypatch.setattr(
         factory_runner, "process", lambda args, *a, **k: seen.extend(args)
     )
-    factory_runner.checks(tmp_path, "ORD-1", threading.Event())
+    image = "sha256:" + "a" * 64
+    factory_runner.checks(tmp_path, "ORD-1", threading.Event(), image)
+    assert image in seen and "codemap-checks:local" not in seen
     assert "exec" in seen[seen.index("--tmpfs") + 1].split(",")
     assert seen[seen.index("--network") + 1] == "none"
     assert "--read-only" in seen and "readonly" in seen[seen.index("--mount") + 1]

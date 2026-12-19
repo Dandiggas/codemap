@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import subprocess
 import tempfile
@@ -113,7 +114,33 @@ def ask(role, instructions, packet, stop):
     )
 
 
-def checks(folder: Path, ticket, stop):
+def preflight(folder, ticket, stop):
+    try:
+        image = process(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                "{{json .Id}}",
+                "codemap-checks:local",
+            ],
+            stop,
+            timeout=15,
+        )
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            "Start Docker and build codemap-checks:local before building."
+        ) from error
+    if not isinstance(image, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+        raise ValueError("Cannot identify the local test image.")
+    report = checks(folder, ticket, stop, image, baseline=True)
+    if report.get("baseline") is not True:
+        raise ValueError("Rebuild the local Factory image to enable setup checks.")
+    return dict(report, image=image)
+
+
+def checks(folder: Path, ticket, stop, image, *, baseline=False):
     if "," in str(folder):
         raise ValueError("Choose a Factory storage folder without commas.")
     name = "codemap-" + uuid.uuid4().hex
@@ -143,7 +170,9 @@ def checks(folder: Path, ticket, stop):
         "/tmp:rw,exec,nosuid,nodev,size=512m",
         "--mount",
         f"type=bind,src={folder},dst=/candidate,readonly",
-        "codemap-checks:local",
+        image,
         ticket,
     ]
+    if baseline:
+        args.append("--baseline")
     return process(args, stop, timeout=120, container=name)

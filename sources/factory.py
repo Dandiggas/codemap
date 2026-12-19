@@ -267,7 +267,8 @@ def verify(run, copy, stop):
     data = map_checks.snapshot(copy, run["ticket"])
     if data["version"] != run["version"] or not data["complete"]:
         raise ValueError("The approved cases changed.")
-    result = runner.checks(copy, run["ticket"], stop)
+    image = run["baseline"]["image"]
+    result = runner.checks(copy, run["ticket"], stop, image)
     statuses = result["statuses"]
     if (
         not isinstance(statuses, list)
@@ -276,8 +277,11 @@ def verify(run, copy, stop):
     ):
         raise ValueError("Incomplete test report.")
     run["checks"].append(
-        dict(result, attempt=run["attempt"], revision=data["revision"])
+        dict(result, attempt=run["attempt"], revision=data["revision"], image=image)
     )
+    if result.get("setup") or "unverified" in statuses:
+        reason = result.get("setup") or result["issues"] or ["Check the test runner and case names."]
+        raise ValueError("Checks incomplete. " + " ".join(reason))
     failed = [
         case["test"] + " · " + state
         for state, case in zip(statuses, run["cases"])
@@ -337,6 +341,13 @@ def work(repo, run, stop, handle):
             )
             return
 
+        step("Building", "Checking the test image and existing project tests before building.")
+        baseline = runner.preflight(copy, run["ticket"], stop)
+        run["baseline"] = baseline
+        problems = baseline["setup"] + baseline["issues"]
+        if problems:
+            raise ValueError("Before building: " + " ".join(problems))
+        guard()
         candidate = run["source"]
         feedback = []
         for attempt in (1, 2):
@@ -376,7 +387,7 @@ Pass only with an empty findings array. Do not implement fixes.""",
                         original=run["source"],
                         tests=run["tests"],
                         diff=patch,
-                        results=run["checks"][-1],
+                        results=run["checks"][-1]["statuses"],
                     ),
                 )
                 if (
