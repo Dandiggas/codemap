@@ -54,6 +54,7 @@ const Factory = (() => {
   }
 
   function result(r) {
+    const state = r.stale ? 'Files changed' : r.state;
     const review = r.reviews.at(-1);
     const log=r.events.map(e=>'<p><code>'+time(e.at)+'</code> &nbsp; <b>'+esc(e.state)+'</b> · '+esc(e.message)+'</p>').join('');
     const check=r.checks.at(-1);
@@ -70,12 +71,12 @@ const Factory = (() => {
     }
     if(!active(r)) controls += task('new','New run');
     return '<small>'+esc(r.ticket)+' / '+esc(r.branch || 'Local copy')+'</small><h2>'+esc(r.plan?.title || r.goal)+'</h2>'+
-      (r.goal!==r.plan?.title?'<p>'+esc(r.goal)+'</p>':'')+timeline(r)+'<div class="fc-state" data-state="'+esc(r.state)+'"><b>'+esc(r.stale?'Files changed':r.state)+'</b><p>'+
+      (r.goal!==r.plan?.title?'<p>'+esc(r.goal)+'</p>':'')+timeline({state})+'<div class="fc-state" data-state="'+esc(state)+'"><b>'+esc(state)+'</b><p>'+
       esc(r.message)+'</p><span>'+stats+'</span></div>'+
       (r.draft?details('Pull request draft',code(r.draft)+task('save-draft','Save draft'),true):'')+
       (r.patch?details('Proposed changes',code(r.patch)+task('save-patch','Save patch'),!r.draft):'')+
       (r.reviews.length>1?details('What the first review caught','<p>'+esc(r.reviews[0].summary)+'</p>'):'')+
-      (review?'<section><small>Independent review · '+esc(review.verdict)+'</small><p>'+esc(review.summary)+'</p>'+
+      (review?'<section><small>'+(r.stale?'Previous review':'Independent review')+' · '+esc(review.verdict)+'</small><p>'+esc(review.summary)+'</p>'+
         review.findings.map(f=>'<p>'+esc(f)+'</p>').join('')+'</section>':'')+
       (check?'<p>'+esc(check.suites?check.suites+' additional project suite(s)':'Only the listed checks ran.')+'</p>':'')+
       (r.omitted?.length?details('Excluded from the private copy ('+r.omitted.length+')',

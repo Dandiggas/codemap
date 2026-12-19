@@ -7,6 +7,6 @@ The live journey sends the sample to Claude. Inspect the checkout, build, offlin
 Open the downloads. Confirm that the source file stays unchanged and an edited project invalidates the draft.
 
 Open the excluded files before approval. Confirm that the list includes secrets.json and omits password_reset.py.
-Check the private copy with a linked file. Read the path in the warning. Start a new run from that panel.
+Check the private copy with a linked file. Read the path in the warning. Confirm the warning clears the green steps. Start a new run from that panel.
 Check the saved draft for the starting file hashes. Match the image ID to the setup and final test results.
 Apply the downloaded patch to a fresh copy. Compare its contents with the tested files.

@@ -97,6 +97,8 @@ async function verify(engine,execute){
       await p.locator('.fc-state').filter({hasText:'foreign.py'}).waitFor();
       assert.equal(await p.locator('#factory [data-job=approve],#factory [data-job=save-draft]').count(),0);
       await shot('recovery-'+engine.name());
+      assert.equal(await p.getAttribute('.fc-state','data-state'),'Files changed');
+      assert.equal(await p.locator('.fc-track .complete').count(),0);
       await job('new');
     }finally{fs.unlinkSync(link)}
     await p.waitForSelector('#factory form');
