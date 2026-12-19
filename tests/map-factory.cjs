@@ -31,8 +31,17 @@ async function verify(engine,execute){
     await p.click('#factory-open');
     await p.waitForSelector('#factory [data-job=prepare], #factory [data-job=new]');
     if(await p.locator('#factory [data-job=new]').count())await job('new');
+    assert.equal(path.basename(sample),'factory-demo');
+    fs.writeFileSync(path.join(sample,'secrets.json'),'{}');
+    fs.writeFileSync(path.join(sample,'password_reset.py'),'def reset(): pass\n');
     await job('prepare');
     await state('Awaiting approval');
+    const exclusions=p.locator('#factory summary').filter({hasText:'Excluded from the private copy'});
+    await exclusions.click();
+    assert.match(await p.innerText('#factory'),/secrets[.]json/);
+    assert.doesNotMatch(await p.innerText('#factory'),/password_reset/);
+    await shot('excluded-'+engine.name());
+    await exclusions.click();
     await p.getByText('Test code',{exact:true}).click();
     assert.match(await p.innerText('#factory'),/test_pending/);
     await p.getByText('Test code',{exact:true}).click();
@@ -65,6 +74,13 @@ async function verify(engine,execute){
         const [f]=await Promise.all([p.waitForEvent('download'),job(action)]);
         await f.saveAs(path.join(out,f.suggestedFilename()));
       }
+      const evidence=JSON.parse(fs.readFileSync(path.join(out,'ORD-1-evidence.json'),'utf8'));
+      assert.equal(evidence.replayed,true);
+      assert.match(evidence.baseline.image,/^sha256:[0-9a-f]{64}$/);
+      assert.equal(evidence.baseline.image,evidence.checks.at(-1).image);
+      const draft=fs.readFileSync(path.join(out,'ORD-1.md'),'utf8');
+      assert.match(draft,/working files/);
+      assert.ok(draft.includes(evidence.baseline.image));
       assert.equal(fs.readFileSync(source,'utf8'),before);
       fs.appendFileSync(source,'\n# source changed\n');
       await job('close');
@@ -73,7 +89,16 @@ async function verify(engine,execute){
       assert.equal(await p.locator('[data-job=save-draft]').count(),0);
       fs.writeFileSync(source,before);
     }
-    await job('new');
+    const link=path.join(sample,'foreign.py');
+    await job('close');
+    fs.symlinkSync('app.py',link);
+    try{
+      await p.click('#factory-open');
+      await p.locator('.fc-state').filter({hasText:'foreign.py'}).waitFor();
+      assert.equal(await p.locator('#factory [data-job=approve],#factory [data-job=save-draft]').count(),0);
+      await shot('recovery-'+engine.name());
+      await job('new');
+    }finally{fs.unlinkSync(link)}
     await p.waitForSelector('#factory form');
     if(execute){
       await p.fill('#factory input[name=ticket]','ORD-2');
@@ -86,7 +111,7 @@ async function verify(engine,execute){
     }
     await job('close');
     assert.deepEqual(errors,[]);
-    console.log(engine.name()+': simulation, checkout, approval preview, phone, reopen, new run'+(execute?', real build, checks, independent review, downloads and stale result':'')+' passed');
+    console.log(engine.name()+': simulation, checkout, approval preview, excluded files, phone, reopen, linked file recovery, new run'+(execute?', real build, checks, independent review, downloads and stale result':'')+' passed');
   }catch(e){await shot('factory-error');throw e}
   finally{await context.close();await browser.close()}
 }
