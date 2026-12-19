@@ -1,49 +1,15 @@
 """Freeze a source-only project copy and allow edits to named implementation files."""
 
 import difflib
-import hashlib
 import json
-import os
 import re
 import tomllib
 from pathlib import Path
 
 from sources import map_checks, map_store
 
-CODE = {".py", ".rs", ".ts", ".js", ".go", ".mjs", ".cjs", ".mts", ".cts"}
-SUPPORT = {
-    ".toml",
-    ".lock",
-    ".ini",
-    ".mod",
-    ".sum",
-    ".cfg",
-    ".json",
-    ".html",
-    ".css",
-    ".sql",
-    ".txt",
-    ".yaml",
-    ".yml",
-    ".md",
-    ".tsx",
-    ".jsx",
-    ".csv",
-}
-SKIP = {
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "venv",
-    "__pycache__",
-    "vendor",
-    "coverage",
-}
-SENSITIVE = re.compile(
-    r"(^|[._/-])(secrets?|credentials?|passwords?|private[-_]?key|token|auth\.json)([._/-]|$)",
-    re.I,
-)
+from sources.factory_snapshot import CODE, SKIP, SENSITIVE, freeze as freeze
+
 ALLOWED = re.compile(r"[a-zA-Z0-9_+@.-]+(?:/[a-zA-Z0-9_+@.-]+)*")
 
 
@@ -51,6 +17,8 @@ def validate_files(files):
     if not isinstance(files, list) or not 1 <= len(files) <= 12:
         raise ValueError("Choose 1 to 12 implementation files.")
     for name in files:
+        if isinstance(name, str) and SENSITIVE.search(name):
+            raise ValueError(f"Cannot send a sensitive file to Claude: {name}")
         if (
             not isinstance(name, str)
             or not ALLOWED.fullmatch(name)
@@ -59,7 +27,6 @@ def validate_files(files):
                 for p in name.split("/")
             )
             or Path(name).suffix not in CODE
-            or SENSITIVE.search(name)
             or re.search(r"(^|/)(test_|conftest\.)|(_test|\.test|\.spec)\.", name, re.I)
         ):
             raise ValueError(
@@ -110,6 +77,9 @@ def inputs(repo, ticket, files=None):
         raise ValueError("Use a ticket like ORD-1.")
     if files is None:
         plan, rows, tests, _ = map_checks.load(repo, ticket)
+        for name in tests:
+            if SENSITIVE.search(name):
+                raise ValueError(f"Cannot send a sensitive test to Claude: {name}")
         files = list(
             dict.fromkeys(
                 name
@@ -143,48 +113,6 @@ def inputs(repo, ticket, files=None):
     if len(json.dumps([source, tests])) > 85000:
         raise ValueError("Choose a smaller ticket with less source and test code.")
     return dict(files=files, source=source, plan=plan, cases=rows, tests=tests)
-
-
-def freeze(repo, dest=None):
-    """Same walk for copying and invalidation. Never follow links, copy credentials or run Git."""
-    total = 0
-    hashes = {}
-
-    def fail(error):
-        raise error
-
-    for root, dirs, files in os.walk(repo, onerror=fail):
-        folder = Path(root).relative_to(repo)
-        dirs[:] = [
-            d
-            for d in dirs
-            if d not in SKIP
-            and (not d.startswith(".") or d == ".codemap")
-            and (folder != Path(".codemap") or d in ("tests", "checks"))
-        ]
-        for file in files:
-            name = (folder / file).as_posix()
-            if (
-                file.startswith(".")
-                or Path(file).suffix not in CODE | SUPPORT
-                or SENSITIVE.search(name)
-                or name.startswith("changes/")
-                and not name.startswith("changes/plans/")
-            ):
-                continue
-            data = map_store.read_in_checkout(repo, name, 4 * 1024**2)
-            total += len(data)
-            if total > 64 * 1024**2 or len(hashes) >= 5000:
-                raise ValueError("The source snapshot exceeds 64 MiB or 5,000 files.")
-            hashes[name] = hashlib.sha256(data).hexdigest()
-            if dest:
-                target = dest / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-                target.chmod(0o644)
-    return map_checks.digest(
-        [map_store.head(repo), map_store.branch(repo), sorted(hashes.items())]
-    )
 
 
 def diff(before, after):

@@ -71,13 +71,15 @@ const Factory = (() => {
     if(!active(r)) controls += task('new','New run');
     return '<small>'+esc(r.ticket)+' / '+esc(r.branch || 'Local copy')+'</small><h2>'+esc(r.plan?.title || r.goal)+'</h2>'+
       (r.goal!==r.plan?.title?'<p>'+esc(r.goal)+'</p>':'')+timeline(r)+'<div class="fc-state" data-state="'+esc(r.state)+'"><b>'+esc(r.stale?'Files changed':r.state)+'</b><p>'+
-      esc(r.stale?'Start a new run. The previous evidence applies to an older version.':r.message)+'</p><span>'+stats+'</span></div>'+
+      esc(r.message)+'</p><span>'+stats+'</span></div>'+
       (r.draft?details('Pull request draft',code(r.draft)+task('save-draft','Save draft'),true):'')+
       (r.patch?details('Proposed changes',code(r.patch)+task('save-patch','Save patch'),!r.draft):'')+
       (r.reviews.length>1?details('What the first review caught','<p>'+esc(r.reviews[0].summary)+'</p>'):'')+
       (review?'<section><small>Independent review · '+esc(review.verdict)+'</small><p>'+esc(review.summary)+'</p>'+
         review.findings.map(f=>'<p>'+esc(f)+'</p>').join('')+'</section>':'')+
       (check?'<p>'+esc(check.suites?check.suites+' additional project suite(s)':'Only the listed checks ran.')+'</p>':'')+
+      (r.omitted?.length?details('Excluded from the private copy ('+r.omitted.length+')',
+        '<p>Tests cannot use these files or folders. A trailing slash excludes the whole folder.</p>'+code(r.omitted.join('\n'))):'')+
       proposal(r)+details('Run history and evidence',log+task('evidence','Save evidence')+(r.record?task('record','Save change record'):''))+
       '<footer>'+controls+'</footer>';
   }

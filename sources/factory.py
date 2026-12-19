@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 
+from sources.factory_snapshot import SnapshotError
 from sources import (
     factory_record,
     factory_runner as runner,
@@ -113,9 +114,15 @@ def status(repo):
         "Draft prepared",
     ):
         copy = root / run["id"] / "candidate"
-        run["stale"] = scope.freeze(repo) != run["base"] or scope.freeze(
-            copy
-        ) != run.get("snapshot", run["approved_copy"])
+        try:
+            expected = run.get("snapshot", run["approved_copy"])
+            run["stale"] = scope.freeze(repo) != run["base"] or scope.freeze(
+                copy, private=True
+            ) != expected
+            if run["stale"]:
+                run["message"] = "Start a new run. The previous evidence applies to an older version."
+        except (ValueError, OSError) as error:
+            run.update(stale=True, message=str(error))
         if run["stale"]:
             run.pop("draft", None)
             run.pop("patch", None)
@@ -310,7 +317,8 @@ def work(repo, run, stop, handle):
 
     try:
         if run["state"] == "Planning":
-            run["base"] = scope.freeze(repo, copy)
+            run["omitted"] = []
+            run["base"] = scope.freeze(repo, copy, omitted=run["omitted"])
             run.update(scope.inputs(copy, run["ticket"], run["targets"]))
             if not run["plan"]:
                 propose(run, copy, ask)
@@ -320,7 +328,7 @@ def work(repo, run, stop, handle):
                     "The plan must list existing files for every checked step."
                 )
             run["version"] = data["version"]
-            run["approved_copy"] = scope.freeze(copy)
+            run["approved_copy"] = scope.freeze(copy, private=True)
             if scope.freeze(repo) != run["base"]:
                 raise ValueError("The project changed during planning.")
             step(
@@ -345,7 +353,7 @@ def work(repo, run, stop, handle):
             for name, content in candidate.items():
                 (copy / name).write_text(content)
             patch = scope.diff(run["source"], candidate | run["additions"])
-            frozen = scope.freeze(copy)
+            frozen = scope.freeze(copy, private=True)
             step("Checking", "Running the approved cases offline.")
             previous_findings = feedback
             feedback = verify(run, copy, stop)
@@ -382,7 +390,7 @@ Pass only with an empty findings array. Do not implement fixes.""",
                 feedback = review["findings"] or (
                     [review["summary"]] if review["verdict"] != "pass" else []
                 )
-            if scope.freeze(copy) != frozen or scope.freeze(repo) != run["base"]:
+            if scope.freeze(copy, private=True) != frozen or scope.freeze(repo) != run["base"]:
                 raise ValueError("The files changed. The results no longer apply.")
             if not feedback:
                 factory_record.write_record(repo, root, run, candidate)
@@ -401,7 +409,7 @@ Pass only with an empty findings array. Do not implement fixes.""",
     except Exception as exc:
         reason = (
             str(exc)
-            if type(exc) is ValueError
+            if type(exc) is ValueError or isinstance(exc, SnapshotError)
             else f"{type(exc).__name__} during {run['state']}. Check files and runner setup."
         )
         stamp(run, "Cancelled" if stop.is_set() else "Blocked", reason[:900])
@@ -467,7 +475,7 @@ def action(repo, payload):
                 if op == "draft":
                     if (
                         run["state"] != "Ready for review"
-                        or scope.freeze(copy) != run["snapshot"]
+                        or scope.freeze(copy, private=True) != run["snapshot"]
                         or payload.get("snapshot") != run["snapshot"]
                     ):
                         raise ValueError("The reviewed snapshot is unavailable.")
@@ -490,7 +498,7 @@ def action(repo, payload):
                 if (
                     run["state"] != "Awaiting approval"
                     or payload.get("version") != run["version"]
-                    or scope.freeze(copy) != run["approved_copy"]
+                    or scope.freeze(copy, private=True) != run["approved_copy"]
                 ):
                     raise ValueError("Review the latest proposal before starting.")
                 run["parallel"] = (
