@@ -219,6 +219,7 @@
 <link rel="stylesheet" href="/static/map-views.css">
 <link rel="stylesheet" href="/static/map-studio.css">
 <link rel="stylesheet" href="/static/map-brief.css">
+<link rel="stylesheet" href="/static/map-factory.css">
 </head>
 <body>
 <header class="top">
@@ -239,6 +240,7 @@
   <label class="cell" id="flow-wrap" hidden><select id="flow-picker" aria-label="Follow a plan step"></select></label>
   <span id="m-count"></span>
   <div class="hd-right">
+    <button id="factory-open" type="button" aria-haspopup="dialog">Factory</button>
     <span id="m-live" class="eyebrow live" data-mode="connecting" title="Live feed state"><i></i><span>connecting</span></span>
   </div>
 </header>
@@ -302,7 +304,7 @@
     </details>
     <button id="payload-toggle" type="button" aria-pressed="false" aria-controls="world3d" title="Show or hide the data each step passes"><svg viewBox="0 0 18 18"><path d="m5 5-4 4 4 4m8-8 4 4-4 4M11 2 7 16"/></svg>Payloads</button>
     <div class="view" role="group" aria-label="Canvas view"><button id="v3d" class="press" type="button" aria-pressed="true">3D</button><button id="v2d" class="press" type="button" aria-pressed="false">Flat</button></div>
-    <button class="play press" id="play" type="button" data-mode="play">Play build</button>
+    <button class="play press" id="play" type="button" data-mode="play">Simulate build</button>
   </div>
   <div class="stage" id="stage3d"><div class="world" id="world3d"></div></div>
   <p class="hint"><span>Drag the canvas to tilt it</span><span>Double-click to reset the view</span><span>Choose <kbd>Flat</kbd> to read without depth</span></p>
@@ -357,6 +359,7 @@
 <script src="/static/map-flow.js"></script>
 <script src="/static/map-infra.js"></script>
 <script src="/static/map-checks.js"></script>
+<script src="/static/map-factory.js"></script>
 <script src="/static/map-live.js"></script>
 <script src="/static/map-studio.js"></script>
 <script src="/static/map-brief.js"></script>
@@ -782,6 +785,7 @@ function render(d){
   snap = d;
   setControls(true);
   ui.project = d.project;
+  Factory.project(d.project);
   if (ui.ticket && !d.tickets.some(t => t.ticket === ui.ticket)) ui.ticket = "";
   fillSelect($("#m-project"), d.projects.map(p => [p, p]), d.project);
   fillSelect($("#m-ticket"), [["", "All tickets"]].concat(d.tickets.map(t => [t.ticket, t.ticket + (t.title ? " · " + t.title : "")])), ui.ticket);

@@ -31,3 +31,5 @@ The runner stops its local service and removes temporary state. Keep the output 
 
 Read scripts/verify.py for setup and tests/map-*.cjs for selectors and assertions.
 Use `.venv/bin/python -m pytest -q` for the service, language readers and report checks.
+
+Follow features/factory.md for Factory. Run external agents only with the explicit live flag.

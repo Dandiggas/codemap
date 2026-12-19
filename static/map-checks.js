@@ -155,12 +155,12 @@ const PlanChecks=(()=>{
     }
   }
   function sync(d,p){
-    const url='/api/map/checks?'+new URLSearchParams({project:d.project,ticket:p.ticket});
+    const url='/api/map/checks?'+new URLSearchParams({project:d.project,ticket:p.ticket,checkout:p._source?.repo || d.repo});
     if(current?.url!==url||current.repo!==d.repo){
       dialog?.close();
       current={url,repo:d.repo,ticket:p.ticket,seq:0};
     }
-    current.matches=p._source?.repo===d.repo;
+    current.matches=!!p._source?.repo;
     if(!current.matches){current.data=null;mark();return;}
     mark();refresh(current);
   }

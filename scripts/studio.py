@@ -19,6 +19,8 @@ def main():
     )
     parser.add_argument("--edit-plans", action="store_true", help="Allow explicit updates to plans in selected folders.")
     parser.add_argument("--context", type=Path, help="Private project settings for the Brief view.")
+    parser.add_argument("--factory", type=Path, action="append", default=[],
+                        help="Enable agent proposals and offline Docker checks for a trusted --repo.")
     args = parser.parse_args()
     if args.context:
         os.environ["CODEMAP_CONTEXT_FILE"] = str(args.context.expanduser().resolve())
@@ -35,6 +37,10 @@ def main():
     trusted = [p.expanduser().resolve() for p in args.allow_tests]
     if any(p not in roots for p in trusted):
         parser.error("--allow-tests must match a configured --repo folder.")
+    factory_roots = [p.expanduser().resolve() for p in args.factory]
+    if any(p not in roots for p in factory_roots):
+        parser.error("--factory must match a configured --repo folder.")
+    os.environ["CODEMAP_FACTORY_REPOS"] = os.pathsep.join(map(str, factory_roots))
     os.environ["CODEMAP_TEST_REPOS"] = os.pathsep.join(map(str, trusted))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     os.environ.update(

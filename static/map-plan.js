@@ -468,7 +468,7 @@ const Plan = (() => {
     if (drifted) f.push('<span class="flag dr">' + ICON.drift + 'Drifts from plan v' + v + '</span>');
     const flags = slab.querySelector(".flags"), html = f.join("");
     if (flags.dataset.html !== html) { flags.innerHTML = html; flags.dataset.html = html; }
-    const pf = slab.querySelector(".pf"), on = st === "tested" || st === "done", stale = on && !!s.edited_after_proof && !playing;
+    const pf = slab.querySelector(".pf"), on = !playing && (st === "tested" || st === "done"), stale = on && !!s.edited_after_proof && !playing;
     pf.classList.toggle("on", on); pf.classList.toggle("stale", stale);
     pf.lastElementChild.textContent = stale ? "Proof · stale" : "Proof";
     slab.setAttribute("aria-label", "Open " + s.title + " (" + st + (on ? stale ? ", proof is stale" : ", has proof" : "") + ")");
@@ -1351,7 +1351,9 @@ const Plan = (() => {
   /* ── Play build: committed plan to all done ─────────── */
   function setPlayBtn(mode){
     const b = $("#play"); b.dataset.mode = mode;
-    b.innerHTML = mode === "play" ? ICON.play + "Play build" : mode === "stop" ? ICON.stop + "Stop" : ICON.back + "Back to live";
+    $("#plan").classList.toggle("simulating", mode !== "play");
+    $("#factory-open").disabled = mode !== "play";
+    b.innerHTML = mode === "play" ? ICON.play + "Simulate build" : mode === "stop" ? ICON.stop + "Stop" : ICON.back + "Back to live";
   }
   function setState(p, id, st, delay){
     cur[id] = st;
@@ -1384,7 +1386,7 @@ const Plan = (() => {
         setState(p, id, "done"); await wait(240, g);
       }
       setLife("done", p);
-      notice(noticeOf(shown(p)));
+      notice("Simulation only. No code changed or tests ran.");
       setPlayBtn("back");
     } catch (e) { if (e !== "stopped") throw e; }
   }

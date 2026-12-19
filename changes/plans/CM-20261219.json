@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "ticket": "CM-20261219",
+  "title": "Run an approved ticket in CodeMap",
+  "written_at": "2026-12-19T03:11:32.149613+00:00",
+  "written_by": "Codex",
+  "legend": {
+    "runs": [
+      {
+        "id": "studio",
+        "label": "Studio",
+        "colour": "blue"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "scope",
+      "n": 1,
+      "under": null,
+      "title": "Select a project copy",
+      "does": "Match the plan to the selected folder. Reject a different folder or a changed approval.",
+      "files": [
+        "server.py",
+        "scripts/studio.py",
+        "static/map-checks.js",
+        "sources/factory_scope.py"
+      ],
+      "runs": "studio",
+      "payload": "Project, folder, ticket, approved file versions",
+      "changes": [
+        1
+      ]
+    },
+    {
+      "id": "build",
+      "n": 2,
+      "under": null,
+      "title": "Run the approved work",
+      "does": "Give each builder its own files. Test the combined result in the offline container.",
+      "files": [
+        "sources/factory.py",
+        "sources/factory_runner.py",
+        "scripts/factory-check.py",
+        "scripts/factory.Dockerfile"
+      ],
+      "runs": "studio",
+      "payload": "Source, task, tests, status by case",
+      "changes": [
+        2
+      ]
+    },
+    {
+      "id": "draft",
+      "n": 3,
+      "under": null,
+      "title": "Review the patch",
+      "does": "Require independent review. Stop after one correction. Save the draft and evidence.",
+      "files": [
+        "sources/factory_record.py",
+        "static/map-factory.js",
+        "static/map-factory.css",
+        "static/map-plan.js",
+        "static/map.html"
+      ],
+      "runs": "studio",
+      "payload": "Patch, verdict, proof and local draft",
+      "changes": [
+        3
+      ]
+    }
+  ],
+  "hops": [
+    {
+      "from": "scope",
+      "to": "build",
+      "label": "Approved source and tests"
+    },
+    {
+      "from": "build",
+      "to": "draft",
+      "label": "Patch and test results"
+    }
+  ],
+  "changes": [
+    {
+      "n": 1,
+      "text": "Select a project copy",
+      "benefit": "Match the plan to the selected folder. Reject a different folder or a changed approval."
+    },
+    {
+      "n": 2,
+      "text": "Run the approved work",
+      "benefit": "Give each builder its own files. Test the combined result in the offline container."
+    },
+    {
+      "n": 3,
+      "text": "Review the patch",
+      "benefit": "Require independent review. Stop after one correction. Save the draft and evidence."
+    }
+  ]
+}

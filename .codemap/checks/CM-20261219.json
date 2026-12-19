@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "ticket": "CM-20261219",
+  "checks": [
+    {
+      "step": "scope",
+      "input": "Different working copies",
+      "expected": "Only the approved folder runs",
+      "test": "test_selected_worktree_and_untrusted_sibling",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "draft",
+      "input": "Simulation control",
+      "expected": "Label the simulation and show Factory",
+      "test": "test_simulation_is_identified",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Long planner title",
+      "expected": "Keep the rule and shorten the heading",
+      "test": "test_long_planner_headline_keeps_the_full_rule",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Foreign request or disabled folder",
+      "expected": "Reject the request",
+      "test": "test_factory_requires_opt_in_and_same_origin",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Stale version",
+      "expected": "Refuse approval",
+      "test": "test_reject_changed_source_and_wrong_version",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "draft",
+      "input": "First reviewer rejects",
+      "expected": "Repeat checks and review before drafting",
+      "test": "test_review_rejection_rebuilds_and_checks_new_snapshot",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "build",
+      "input": "Two unsuccessful attempts",
+      "expected": "Stop without a draft",
+      "test": "test_failed_checks_stop_after_one_correction",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "build",
+      "input": "Builder edits outside the approved files",
+      "expected": "Block the edit",
+      "test": "test_unauthorised_edit_cannot_touch_files",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "build",
+      "input": "Duplicate, cancellation or restart",
+      "expected": "Stop duplicate work and record the interruption",
+      "test": "test_duplicate_cancel_and_restart",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "build",
+      "input": "Two separate files",
+      "expected": "Allow only the assigned file per builder",
+      "test": "test_parallel_files_have_exclusive_ownership",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Linked file",
+      "expected": "Do not copy through a link",
+      "test": "test_linked_sources_refused",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Restricted file",
+      "expected": "Reject the target",
+      "test": "test_invalid_target[../x.py]",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Restricted file",
+      "expected": "Reject the target",
+      "test": "test_invalid_target[.hidden/a.py]",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Restricted file",
+      "expected": "Reject the target",
+      "test": "test_invalid_target[tests/a.py]",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Restricted file",
+      "expected": "Reject the target",
+      "test": "test_invalid_target[foo_test.py]",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Restricted file",
+      "expected": "Reject the target",
+      "test": "test_invalid_target[secrets.py]",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Restricted file",
+      "expected": "Reject the target",
+      "test": "test_invalid_target[changes/plans/a.py]",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Existing test",
+      "expected": "Keep the original file",
+      "test": "test_reject_existing_test_before_calling_agent",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "scope",
+      "input": "Equivalent folder spelling",
+      "expected": "Resolve to one approved folder",
+      "test": "test_canonical_checkout",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "build",
+      "input": "One builder fails",
+      "expected": "Stop the other builders",
+      "test": "test_stop_parallel_siblings_on_first_failure",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "draft",
+      "input": "Edited candidate",
+      "expected": "Invalidate the draft",
+      "test": "test_draft_invalid_when_copy_changes",
+      "file": "tests/test_factory.py"
+    },
+    {
+      "step": "build",
+      "input": "Compiled tests",
+      "expected": "Allow binaries inside the temporary build folder",
+      "test": "test_container_supports_native_test_binaries",
+      "file": "tests/test_factory.py"
+    }
+  ]
+}

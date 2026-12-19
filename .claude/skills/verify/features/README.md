@@ -5,3 +5,5 @@
 - [Requests and history](history.md)
 - [Plans and checks](checks.md)
 - [Project brief](brief.md)
+
+- [Factory](factory.md)

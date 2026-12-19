@@ -41,6 +41,21 @@ def _is_cross_site(headers):
     return False
 
 
+def selected_checkout(query):
+    paths = map_stream.projects().get(query.get("project", [""])[0])
+    if not paths:
+        return None
+    selected = query.get("checkout", [paths[0]])[0]
+    # The browser may name only a configured root or a discovered linked checkout.
+    try:
+        wanted = Path(selected).resolve()
+        if wanted in {Path(p).resolve() for p in map_stream.checkouts(paths)}:
+            return wanted
+    except (ValueError, OSError, RuntimeError):
+        pass
+    return None
+
+
 def dispatch(method, path, body, headers=None):
     path, _, query = path.partition("?")
     if _is_cross_site(headers):
@@ -78,6 +93,23 @@ def dispatch(method, path, body, headers=None):
         if not found:
             return 404, {"ok": False, "error": "not found", "path": path}
         return 200, {"__bytes__": found[0], "__type__": found[1]}
+    if path == "/api/map/factory" and method in ("GET", "POST"):
+        from sources import factory
+        h = {k.lower(): v for k, v in (headers or {}).items()}
+        origin = "http://" + h.get("host", "")
+        if (origin not in _ALLOWED_ORIGINS or h.get("x-codemap") != "factory" or
+                (method == "POST" and (h.get("origin") != origin or h.get("content-type") != "application/json"))):
+            return 403, {"error": "Use the local Factory controls."}
+        repo = selected_checkout(parse_qs(query))
+        if not repo:
+            return 403, {"error": "Choose a configured checkout."}
+        try:
+            if method == "GET":
+                return 200, factory.status(repo)
+            return 200, factory.action(repo, json.loads(body))
+        except (ValueError, OSError, TypeError, KeyError, RecursionError) as exc:
+            message = str(exc) if type(exc) is ValueError else "Cannot read the selected run or files."
+            return 400, {"error": message}
     if path == "/api/map/checks" and method in ("GET", "POST"):
         headers = {k.lower(): v for k, v in (headers or {}).items()}
         if _is_cross_site(headers) or "http://" + headers.get("host", "") not in _ALLOWED_ORIGINS:
@@ -93,7 +125,9 @@ def dispatch(method, path, body, headers=None):
         paths = map_stream.projects().get(q.get("project", [""])[0])
         if not paths:
             return 404, {"error": "Unknown project."}
-        repo = Path(paths[0]).resolve()
+        repo = selected_checkout(q)
+        if repo is None:
+            return 403, {"error": "Choose a checkout of this project."}
         ticket = q.get("ticket", [""])[0]
         try:
             if method == "GET":
@@ -183,11 +217,11 @@ def dispatch(method, path, body, headers=None):
         return map_stream.drawing(q.get("repo", [""])[0], q.get("ticket", [""])[0])
     if method == "GET" and path.startswith("/static/"):       # shared page scripts, the Plan view's CSS and fonts
         name = path[len("/static/"):]
-        if name in {"map-brief.js", "changes-panes.js", "map-plan.js", "map-flow.js", "map-views.js", "map-infra.js", "map-checks.js", "map-live.js", "map-studio.js"}:
+        if name in {"map-factory.js", "map-brief.js", "changes-panes.js", "map-plan.js", "map-flow.js", "map-views.js", "map-infra.js", "map-checks.js", "map-live.js", "map-studio.js"}:
             text = map_edges.read_source(Path(__file__).parent, "static/" + name)
             if text is not None:
                 return 200, {"__bytes__": text.encode("utf-8"), "__type__": "text/javascript; charset=utf-8"}
-        if name in {"map-brief.css", "map-plan.css", "map-flow.css", "map-views.css", "map-infra.css", "map-studio.css"}:
+        if name in {"map-factory.css", "map-brief.css", "map-plan.css", "map-flow.css", "map-views.css", "map-infra.css", "map-studio.css"}:
             text = map_edges.read_source(Path(__file__).parent, "static/" + name)
             if text is not None:
                 return 200, {"__bytes__": text.encode("utf-8"), "__type__": "text/css; charset=utf-8"}

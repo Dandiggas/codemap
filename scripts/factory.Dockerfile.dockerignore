@@ -1,0 +1,7 @@
+**
+!sources/
+!sources/**/*.py
+!schema/
+!schema/*.json
+!config.py
+!scripts/factory-check.py

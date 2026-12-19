@@ -100,3 +100,8 @@ printf '%s' '{"cwd":"/Users/me/work/shop"}' | CODEMAP_CONTEXT_FILE="$HOME/.codem
 
 Register only trusted projects. Agent prompts can include commit titles, file names and excerpts from up to five notes.
 The closest registered folder wins. Register each separate checkout explicitly.
+
+## From a ticket to a reviewed patch
+
+Open **Factory** for a local plan, agent edits, offline Docker checks and independent review.
+Enable each project explicitly. [Run the orders example and inspect the draft](docs/factory.md).
