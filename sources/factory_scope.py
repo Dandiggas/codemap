@@ -1,6 +1,7 @@
 """Freeze a source-only project copy and allow edits to named implementation files."""
 
 import difflib
+import io
 import json
 import re
 import tomllib
@@ -119,8 +120,8 @@ def diff(before, after):
     lines = []
     for name, text in after.items():
         for line in difflib.unified_diff(
-            before.get(name, "").splitlines(True),
-            text.splitlines(True),
+            io.StringIO(before.get(name, ""), newline="\n").readlines(),
+            io.StringIO(text, newline="\n").readlines(),
             fromfile="a/" + name if name in before else "/dev/null",
             tofile="b/" + name,
         ):

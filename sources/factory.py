@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from sources.factory_snapshot import SnapshotError
 from sources import (
     factory_record,
+    factory_patch,
     factory_runner as runner,
     factory_scope as scope,
     map_checks,
@@ -115,6 +116,8 @@ def status(repo):
     ):
         copy = root / run["id"] / "candidate"
         try:
+            if "snapshot" in run and not run.get("replayed"):
+                raise ValueError("Older run without a verified patch. Start a new run.")
             expected = run.get("snapshot", run["approved_copy"])
             run["stale"] = scope.freeze(repo) != run["base"] or scope.freeze(
                 copy, private=True
@@ -321,6 +324,8 @@ def work(repo, run, stop, handle):
 
     try:
         if run["state"] == "Planning":
+            run["head"] = map_store.head(repo)
+            run["branch"] = map_store.branch(repo)
             run["omitted"] = []
             run["base"] = scope.freeze(repo, copy, omitted=run["omitted"])
             run.update(scope.inputs(copy, run["ticket"], run["targets"]))
@@ -404,6 +409,10 @@ Pass only with an empty findings array. Do not implement fixes.""",
             if scope.freeze(copy, private=True) != frozen or scope.freeze(repo) != run["base"]:
                 raise ValueError("The files changed. The results no longer apply.")
             if not feedback:
+                factory_patch.replay(repo, run["base"], patch, frozen)
+                if scope.freeze(copy, private=True) != frozen or scope.freeze(repo) != run["base"]:
+                    raise ValueError("The files changed during patch verification.")
+                run["replayed"] = True
                 factory_record.write_record(repo, root, run, candidate)
                 run.update(patch=patch, snapshot=frozen)
                 step(
@@ -490,15 +499,7 @@ def action(repo, payload):
                         or payload.get("snapshot") != run["snapshot"]
                     ):
                         raise ValueError("The reviewed snapshot is unavailable.")
-                    run["draft"] = (
-                        f"# {run['ticket']} · {run['plan']['title']}\n\n{run['goal']}\n\n"
-                        f"Base commit • {run['head'] or 'local files'}\n\n"
-                        + "\n".join("- " + f for f in run["files"])
-                        + f"\n\n{len(run['cases'])} approved checks passed. "
-                        + run["reviews"][-1]["summary"]
-                        + "\n\nReviewed snapshot • "
-                        + run["snapshot"]
-                    )
+                    run["draft"] = factory_patch.draft(run)
                     stamp(
                         run,
                         "Draft prepared",
