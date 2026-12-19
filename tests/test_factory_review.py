@@ -6,7 +6,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from test_factory import HOST, factory_shop, prepare, server, shop, wait_for_run  # noqa: F401
+from test_factory import HOST, prepare, server, wait_for_run
+
+pytest_plugins = ["test_factory"]
 
 EDIT = 'def release(order): return order.get("status") == "paid"\n'
 BUILD = ({"files": {"fulfilment.py": EDIT}}, {})

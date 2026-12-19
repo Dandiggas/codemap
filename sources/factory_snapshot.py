@@ -54,11 +54,7 @@ def freeze(repo, dest=None, *, omitted=None, private=False):
         raise SnapshotError("Project or private copy unavailable. Start a new run.")
     for root, dirs, files in os.walk(repo, onerror=walk_error):
         folder = Path(root).relative_to(repo)
-        for directory in dirs.copy():
-            path = folder / directory
-            if skip_directory(path) or (repo / path).is_symlink():
-                dirs.remove(directory)
-                omit(path.as_posix() + "/", omitted, private)
+        select_folders(repo, folder, dirs, omitted, private)
         for file in files:
             path = folder / file
             name = path.as_posix()
@@ -75,6 +71,14 @@ def freeze(repo, dest=None, *, omitted=None, private=False):
     return map_checks.digest(
         [map_store.head(repo), map_store.branch(repo), sorted(hashes.items())]
     )
+
+
+def select_folders(repo, folder, dirs, omitted, private):
+    for directory in dirs.copy():
+        path = folder / directory
+        if skip_directory(path) or (repo / path).is_symlink():
+            dirs.remove(directory)
+            omit(path.as_posix() + "/", omitted, private)
 
 
 def walk_error(error):

@@ -45,15 +45,11 @@ def draft(run):
         raise ValueError("Prepare a new run to verify the patch.")
     lines = [
         f"# {run['ticket']} · {run['plan']['title']}",
-        "",
-        run["goal"],
-        "",
+        f"\n{run['goal']}\n",
         "The patch uses working files, including any local edits.",
         f"Git reference only • {run['head'] or 'no commit'}",
         f"Working copy fingerprint • {run['base']}",
-        "",
-        "Original files (SHA-256)",
-        "",
+        "\nOriginal files (SHA-256)\n",
     ]
     for name, text in run["source"].items():
         fingerprint = hashlib.sha256(text.encode()).hexdigest()
@@ -69,6 +65,7 @@ def draft(run):
             "Reviewed snapshot • " + run["snapshot"],
         ]
     )
-    for review in run["reviews"][:-1]:
-        lines.extend(["", "Earlier review", review["summary"], *review["findings"]])
+    if len(run["reviews"]) > 1:
+        prior = run["reviews"][0]
+        lines.extend(["", "Earlier review", prior["summary"], *prior["findings"]])
     return "\n".join(lines)

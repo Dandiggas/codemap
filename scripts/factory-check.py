@@ -35,13 +35,17 @@ def main():
             copy_baseline(Path(directory), data["sources"])
             run_suites(Path(directory), languages, report, deadline)
     else:
-        named = map_checks.execute(CANDIDATE, data)
-        report.update(
-            statuses=named["statuses"], setup=named["issues"], details=named["details"]
-        )
-        if not report["setup"]:
-            run_suites(CANDIDATE, languages, report, deadline)
+        run_candidate(data, report, languages, deadline)
     print(json.dumps(report))
+
+
+def run_candidate(data, report, languages, deadline):
+    named = map_checks.execute(CANDIDATE, data)
+    report.update(
+        statuses=named["statuses"], setup=named["issues"], details=named["details"]
+    )
+    if not report["setup"]:
+        run_suites(CANDIDATE, languages, report, deadline)
 
 
 def missing_tools(languages):

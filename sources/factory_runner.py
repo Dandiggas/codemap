@@ -21,36 +21,11 @@ def process(args, stop, *, prompt="", timeout=150, container=None):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         ) as child:
-            end = time.monotonic() + timeout
-            data = prompt.encode()
             try:
-                while True:
-                    if stop.is_set():
-                        raise ValueError("Run cancelled.")
-                    if (
-                        time.monotonic() > end
-                        or os.fstat(stream.fileno()).st_size > 2_000_000
-                    ):
-                        raise ValueError(
-                            f"{args[0]} exceeded the time or output limit."
-                        )
-                    try:
-                        child.communicate(data, timeout=0.25)
-                        break
-                    except subprocess.TimeoutExpired:
-                        data = None
+                communicate(child, stream, stop, prompt, timeout)
             finally:
                 if child.poll() is None:
-                    try:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    if container:
-                        subprocess.run(
-                            ["docker", "rm", "-f", container],
-                            capture_output=True,
-                            timeout=10,
-                        )
+                    terminate(child, container)
             if child.returncode:
                 raise ValueError(
                     "Check Docker and the codemap-checks:local image."
@@ -59,6 +34,34 @@ def process(args, stop, *, prompt="", timeout=150, container=None):
                 )
             stream.seek(0)
             return json.loads(stream.read(2_000_000))
+
+
+def communicate(child, stream, stop, prompt, timeout):
+    end = time.monotonic() + timeout
+    data = prompt.encode()
+    while True:
+        if stop.is_set():
+            raise ValueError("Run cancelled.")
+        if time.monotonic() > end or os.fstat(stream.fileno()).st_size > 2_000_000:
+            raise ValueError(f"{child.args[0]} exceeded the time or output limit.")
+        try:
+            child.communicate(data, timeout=0.25)
+            break
+        except subprocess.TimeoutExpired:
+            data = None
+
+
+def terminate(child, container):
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    if container:
+        subprocess.run(
+            ["docker", "rm", "-f", container],
+            capture_output=True,
+            timeout=10,
+        )
 
 
 def ask(role, instructions, packet, stop):
@@ -90,6 +93,10 @@ def ask(role, instructions, packet, stop):
         stop,
         prompt=prompt,
     )
+    return read_answer(role, model, result)
+
+
+def read_answer(role, model, result):
     if result.get("is_error") or not result.get("result"):
         raise ValueError("The agent returned no answer.")
     text = (
@@ -140,6 +147,29 @@ def preflight(folder, ticket, stop):
     return dict(report, image=image)
 
 
+CONTAINER_LIMITS = (
+    "--rm",
+    "--pull=never",
+    "--network",
+    "none",
+    "--read-only",
+    "--cap-drop",
+    "ALL",
+    "--user",
+    "65534:65534",
+    "--pids-limit",
+    "128",
+    "--memory",
+    "1g",
+    "--cpus",
+    "2",
+    "--security-opt",
+    "no-new-privileges",
+    "--tmpfs",
+    "/tmp:rw,exec,nosuid,nodev,size=512m",
+)
+
+
 def checks(folder: Path, ticket, stop, image, *, baseline=False):
     if "," in str(folder):
         raise ValueError("Choose a Factory storage folder without commas.")
@@ -149,25 +179,7 @@ def checks(folder: Path, ticket, stop, image, *, baseline=False):
         "run",
         "--name",
         name,
-        "--rm",
-        "--pull=never",
-        "--network",
-        "none",
-        "--read-only",
-        "--cap-drop",
-        "ALL",
-        "--user",
-        "65534:65534",
-        "--pids-limit",
-        "128",
-        "--memory",
-        "1g",
-        "--cpus",
-        "2",
-        "--security-opt",
-        "no-new-privileges",
-        "--tmpfs",
-        "/tmp:rw,exec,nosuid,nodev,size=512m",
+        *CONTAINER_LIMITS,
         "--mount",
         f"type=bind,src={folder},dst=/candidate,readonly",
         image,

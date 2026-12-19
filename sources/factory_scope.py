@@ -78,24 +78,7 @@ def inputs(repo, ticket, files=None):
         raise ValueError("Use a ticket like ORD-1.")
     if files is None:
         plan, rows, tests, _ = map_checks.load(repo, ticket)
-        for name in tests:
-            if SENSITIVE.search(name):
-                raise ValueError(f"Cannot send a sensitive test to Claude: {name}")
-        files = list(
-            dict.fromkeys(
-                name
-                for step in plan["steps"]
-                if step["changes"]
-                for name in step["files"]
-            )
-        )
-        if any(step.get("drift") for step in plan["steps"]):
-            raise ValueError("Resolve plan changes before building.")
-        if any(
-            s["changes"] and not any(r["step"] == s["id"] for r in rows)
-            for s in plan["steps"]
-        ):
-            raise ValueError("Link checks to each changed step.")
+        files = planned_files(plan, rows, tests)
     else:
         if (repo / f"changes/plans/{ticket}.json").exists() or (
             repo / f".codemap/checks/{ticket}.json"
@@ -114,6 +97,25 @@ def inputs(repo, ticket, files=None):
     if len(json.dumps([source, tests])) > 85000:
         raise ValueError("Choose a smaller ticket with less source and test code.")
     return dict(files=files, source=source, plan=plan, cases=rows, tests=tests)
+
+
+def planned_files(plan, rows, tests):
+    for name in tests:
+        if SENSITIVE.search(name):
+            raise ValueError(f"Cannot send a sensitive test to Claude: {name}")
+    files = list(
+        dict.fromkeys(
+            name for step in plan["steps"] if step["changes"] for name in step["files"]
+        )
+    )
+    if any(step.get("drift") for step in plan["steps"]):
+        raise ValueError("Resolve plan changes before building.")
+    if any(
+        s["changes"] and not any(r["step"] == s["id"] for r in rows)
+        for s in plan["steps"]
+    ):
+        raise ValueError("Link checks to each changed step.")
+    return files
 
 
 def diff(before, after):
