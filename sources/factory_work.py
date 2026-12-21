@@ -10,7 +10,7 @@ from sources import (
     map_checks,
     map_store,
 )
-from sources.factory_snapshot import SnapshotError
+from sources.factory_snapshot import SnapshotError, copy_file
 
 
 class Worker:
@@ -46,19 +46,22 @@ class Worker:
         run["head"] = map_store.head(repo)
         run["branch"] = map_store.branch(repo)
         run["omitted"] = []
+        copy.mkdir(parents=True)
         run["base"] = scope.freeze(repo, copy, omitted=run["omitted"])
         if run["discover"]:
-            self.step("Planning", "Finding the files that handle your request.")
+            self.step("Planning", "Choosing files to create or edit.")
             run["targets"] = factory_discovery.select(copy, run, self.ask)
-            self.step("Planning", "Reading the selected files and preparing tests.")
-        run.update(scope.inputs(copy, run["ticket"], run["targets"]))
+            self.step("Planning", "Preparing tests for the proposed files.")
+        scope.check_new_paths(repo, run)
+        run.update(
+            scope.inputs(copy, run["ticket"], run["targets"], create=run["create"])
+        )
         if not run["plan"]:
             factory_agents.propose(run, copy, self.ask)
-        data = map_checks.snapshot(copy, run["ticket"])
+        data = map_checks.snapshot(copy, run["ticket"], pending=run["create"])
+        scope.check_new_paths(repo, run)
         if not data["complete"]:
-            raise ValueError(
-                "The plan must list existing files for every checked step."
-            )
+            raise ValueError("Check the files listed for every step.")
         run["version"] = data["version"]
         run["approved_copy"] = scope.freeze(copy, private=True)
         if scope.freeze(repo) != run["base"]:
@@ -84,7 +87,9 @@ class Worker:
             )
             self.check_files(frozen)
             patch, frozen = self.apply_edits(candidate)
-            feedback = self.evaluate(patch, frozen, feedback)
+            feedback = factory_agents.browser_issues(candidate) or self.evaluate(
+                patch, frozen, feedback
+            )
             self.check_files(frozen)
             if not feedback:
                 self.finish(candidate, patch, frozen)
@@ -111,6 +116,7 @@ class Worker:
 
     def check_files(self, expected):
         self.guard()
+        scope.check_new_paths(self.repo, self.run)
         if scope.freeze(self.repo) != self.run["base"]:
             raise ValueError("The source changed. Prepare a new plan.")
         if scope.freeze(self.copy, private=True) != expected:
@@ -118,7 +124,10 @@ class Worker:
 
     def apply_edits(self, candidate):
         for name, content in candidate.items():
-            (self.copy / name).write_bytes(content.encode())
+            if name in self.run.get("create", []) and self.run["attempt"] == 1:
+                copy_file(self.copy / name, content.encode())
+            else:
+                (self.copy / name).write_bytes(content.encode())
         patch = scope.diff(self.run["source"], candidate | self.run["additions"])
         return patch, scope.freeze(self.copy, private=True)
 

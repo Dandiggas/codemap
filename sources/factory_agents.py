@@ -1,6 +1,8 @@
 """Prepare the model requests and check their replies. No model writes files."""
 
 import json
+import re
+from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
@@ -15,13 +17,22 @@ def propose(run, copy, ask):
     answer = ask(
         "Plan",
         """Propose the smallest change and direct tests using the supplied framework and test path.
-Check that these files actually implement the requested behaviour. If they are insufficient,
-return only {"blocked":"what information or files are missing"}. Otherwise use existing public functions,
-no mocks or external services. Write imports relative to the project root. Return exactly
+Paths in create are intentionally absent. Define their public interface through direct tests.
+Use existing public functions for edits. If essential information is missing return only {"blocked":"what is missing"}.
+For a new standalone browser app test the pure functions via a default import of ../app.js
+(CommonJS module.exports object). Use named test from node:test and plain string test names.
+Do not require a DOM, mock, network or install. Write imports relative to the project root. Return exactly
 {"title":"...", "step":"short action under 60 characters","does":"specific rule under 200 characters","payload":"input to output",
 "tests":"complete test file","cases":[{"test":"test_name","input":"...","expected":"..."}]}.
 Write at least one failure case and one success case. Use exact reported names. Do not use parameterized cases.""",
-        dict(ticket=run["goal"], files=run["source"], path=test, framework=framework),
+        dict(
+            ticket=run["goal"],
+            files=run["source"],
+            create=run.get("create", []),
+            dependencies=run.get("dependencies", []),
+            path=test,
+            framework=framework,
+        ),
     )
     if "blocked" in answer:
         raise ValueError(require(answer["blocked"]))
@@ -42,7 +53,7 @@ Write at least one failure case and one success case. Use exact reported names. 
         with target.open("x") as output:
             output.write(content)
     run["additions"] = additions
-    run.update(scope.inputs(copy, ticket))
+    run.update(scope.inputs(copy, ticket, create=run.get("create", [])))
 
 
 def make_plan(run, answer):
@@ -109,6 +120,8 @@ def build(run, ask, feedback, candidate, abort=None):
             for job in jobs:
                 job.cancel()
             raise
+    if not set(run.get("create", [])) <= updated.keys():
+        raise ValueError("The builder omitted a new file from the approved plan.")
     if updated == candidate and candidate != run["source"]:
         raise ValueError(
             "Correction unchanged. Resolve the previous findings before review."
@@ -130,12 +143,20 @@ def request_edit(ask, run, candidate, feedback, names):
         "Build",
         """Implement the approved rule. Return {"files":{"path":"complete updated file contents"}}.
     Use only paths in allowed. Other files are assigned to separate builders.
+    Supply each new file in allowed. Use only approved dependencies. No installs or network.
+    New standalone browser apps must open directly from disk. Use a classic deferred script,
+    guard module.exports and DOM access separately, no ES module scripts. Match test imports.
+    Avoid form control names or IDs that shadow form methods like reset and submit. Verify Clear and error recovery.
+    Make a polished responsive interface with clear labels, helpful validation, strong typography,
+    restrained motion and reduced motion support. Connect every control to the tested logic.
     Keep existing modules and imports. Do not duplicate functions from a different file.
     Preserve unrelated code and tests. No markdown or ellipses.
     If the prior attempt failed, correct those findings. Do not change any other file.""",
         dict(
             goal=run["goal"],
             plan=run["plan"],
+            create=run.get("create", []),
+            dependencies=run.get("dependencies", []),
             cases=run["cases"],
             tests=run["tests"],
             allowed=names,
@@ -143,6 +164,45 @@ def request_edit(ask, run, candidate, feedback, names):
             findings=feedback,
         ),
     )["files"]
+
+
+class FormControls(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.actions = set()
+        self.in_form = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "form":
+            self.in_form = True
+        if self.in_form and tag in {"input", "button", "select", "textarea"}:
+            self.actions.update(
+                value
+                for key, value in attrs
+                if key in {"id", "name"}
+                and value in {"reset", "submit", "requestSubmit"}
+            )
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.in_form = False
+
+
+def browser_issues(files):
+    actions = set()
+    scripts = []
+    for path, text in files.items():
+        if path.endswith(".html"):
+            parser = FormControls()
+            parser.feed(text)
+            actions.update(parser.actions)
+        elif path.endswith((".js", ".mjs", ".cjs")):
+            scripts.append(text)
+    return [
+        f"A control can hide form.{action}(). Give the control a distinct name and ID."
+        for action in sorted(actions)
+        if any(re.search(rf"\.{action}\s*\(", text) for text in scripts)
+    ]
 
 
 def review(run, ask, patch, frozen, previous_findings):
@@ -157,6 +217,7 @@ Pass only with an empty findings array. Do not implement fixes.""",
             goal=run["goal"],
             plan=run["plan"],
             previous_findings=previous_findings,
+            dependencies=run.get("dependencies", []),
             original=run["source"],
             tests=run["tests"],
             diff=patch,

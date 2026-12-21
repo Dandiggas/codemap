@@ -13,6 +13,7 @@ from sources.factory_snapshot import CODE, SKIP, SENSITIVE, freeze as freeze
 
 ALLOWED = re.compile(r"[a-zA-Z0-9_+@.-]+(?:/[a-zA-Z0-9_+@.-]+)*")
 SOURCE_LIMIT = 85000
+TARGETS = CODE | {".html", ".css"}
 
 
 def validate_files(files):
@@ -28,14 +29,32 @@ def validate_files(files):
                 p.startswith(".") or p.lower() in SKIP | {"tests", "test", "changes"}
                 for p in name.split("/")
             )
-            or Path(name).suffix not in CODE
+            or Path(name).suffix not in TARGETS
             or re.search(r"(^|/)(test_|conftest\.)|(_test|\.test|\.spec)\.", name, re.I)
         ):
             raise ValueError(
                 "Choose ordinary source files outside tests and hidden folders."
             )
-    if len(files) != len(set(files)):
+    paths = {name.casefold() for name in files}
+    if any(str(parent) in paths for name in paths for parent in Path(name).parents):
+        raise ValueError("A file cannot also be a folder.")
+    if len(files) != len(paths):
         raise ValueError("Each target must appear once.")
+
+
+def check_destinations(repo, names):
+    for name in names:
+        target = repo
+        for part in Path(name).parts:
+            target = target / part
+            if target.is_symlink() or (
+                target.exists() and (target == repo / name or not target.is_dir())
+            ):
+                raise ValueError(f"Cannot create {name}. The path is already in use.")
+
+
+def check_new_paths(repo, run):
+    check_destinations(repo, [*run.get("create", []), *run.get("additions", {})])
 
 
 def test_target(repo, ticket, files):
@@ -59,6 +78,8 @@ def test_target(repo, ticket, files):
         return f"tests/{base}_test.go", "Go testing, module " + module[
             1
         ] + ", top-level Test* functions"
+    if ".js" in extensions or ".mjs" in extensions:
+        extensions -= {".html", ".css"}
     if extensions <= {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
         suffix = "mts" if extensions & {".ts", ".mts", ".cts"} else "mjs"
         return (
@@ -87,7 +108,7 @@ def check_new_ticket(repo, ticket):
         raise ValueError("That ticket already exists. Open its plan or use another ID.")
 
 
-def inputs(repo, ticket, files=None):
+def inputs(repo, ticket, files=None, *, create=()):
     if files is None:
         validate_ticket(ticket)
         plan, rows, tests, _ = map_checks.load(repo, ticket)
@@ -101,7 +122,10 @@ def inputs(repo, ticket, files=None):
             )
         plan, rows, tests = None, [], {}
     validate_files(files)
-    source = {name: map_checks.read(repo, name) for name in files}
+    if not set(create) <= set(files):
+        raise ValueError("New files must be in the plan.")
+    check_destinations(repo, create)
+    source = {name: map_checks.read(repo, name) for name in files if name not in create}
     if len(json.dumps([source, tests])) > SOURCE_LIMIT:
         raise ValueError(
             "These files exceed the planning limit. Describe a smaller change or select fewer files."

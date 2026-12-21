@@ -118,7 +118,7 @@ def load(repo, ticket):
     return plan, rows, sources, fields
 
 
-def snapshot(repo, ticket):
+def snapshot(repo, ticket, *, pending=()):
     plan, rows, sources, fields = load(repo, ticket)
     # These files can change collection or skip cases without editing the test.
     setup = {
@@ -176,7 +176,9 @@ def snapshot(repo, ticket):
         head=head,
         complete=covered
         and bool(files)
-        and all(v[0] and v[1] >= 0 for v in fingerprints.values()),
+        and set(pending).issubset(fingerprints)
+        and all(stamp[0] and (stamp[1] < 0 if name in pending else stamp[1] >= 0)
+                for name, stamp in fingerprints.items()),
     )
 
 

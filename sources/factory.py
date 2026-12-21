@@ -38,6 +38,13 @@ def action(repo, payload):
         run = current(root)
         if payload.get("id") != (run and run["id"]):
             raise ValueError("A newer run exists. Refresh Factory.")
+        if op == "bundle":
+            if not run or run["state"] != "Draft prepared" or not run.get("create"):
+                raise ValueError("Prepare a draft with new files first.")
+            check_status(repo, root, run)
+            if run["stale"] or payload.get("snapshot") != run["snapshot"]:
+                raise ValueError("The reviewed files changed.")
+            return {"bundle": factory_patch.bundle(root / run["id"] / "candidate", run)}
         if op == "cancel":
             if not run or run["id"] not in STOPS:
                 raise ValueError("This run cannot be cancelled.")
@@ -67,6 +74,13 @@ def new_run(repo, payload):
     key = uuid.uuid4()
     ticket = payload.get("ticket")
     targets = payload.get("files")
+    create = payload.get("create", [])
+    if not isinstance(create, list):
+        raise ValueError("List the new file paths.")
+    if create:
+        if targets is not None and not isinstance(targets, list):
+            raise ValueError("List the existing file paths.")
+        targets = (targets or []) + create
     if "goal" in payload:
         goal = require(payload["goal"]).strip()
         if ticket is None:
@@ -74,7 +88,7 @@ def new_run(repo, payload):
         if targets is None:
             scope.check_new_ticket(repo, ticket)
         else:
-            scope.inputs(repo, ticket, targets)
+            scope.inputs(repo, ticket, targets, create=create)
     else:
         if targets is not None:
             raise ValueError("Describe what should change.")
@@ -87,6 +101,8 @@ def new_run(repo, payload):
         ticket=ticket,
         goal=goal,
         targets=targets,
+        create=create,
+        dependencies=[],
         attempt=0,
         events=[],
         checks=[],
@@ -105,6 +121,7 @@ def update_run(repo, root, run, payload):
     expected = "Awaiting approval" if op == "approve" else "Ready for review"
     if run["state"] != expected:
         raise ValueError("This action is unavailable for the current run.")
+    scope.check_new_paths(repo, run)
     if scope.freeze(repo) != run["base"]:
         raise ValueError("Project changed. Prepare a fresh proposal.")
     fingerprint = scope.freeze(root / run["id"] / "candidate", private=True)
@@ -173,6 +190,7 @@ def check_status(repo, root, run):
     try:
         if "snapshot" in run and not run.get("replayed"):
             raise ValueError("Older run without a verified patch. Start a new run.")
+        scope.check_new_paths(repo, run)
         expected = run.get("snapshot", run["approved_copy"])
         run["stale"] = (
             scope.freeze(repo) != run["base"]
@@ -184,6 +202,7 @@ def check_status(repo, root, run):
             )
     except (ValueError, OSError) as error:
         run.update(stale=True, message=str(error))
+    run.pop("bundle", None)
     if run["stale"]:
         run.pop("draft", None)
         run.pop("patch", None)

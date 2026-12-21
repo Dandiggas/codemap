@@ -7,7 +7,7 @@ Your original folder stays unchanged. Publishing, merging and deployment remain 
 
 Choose a project in Studio. Open **Factory**. Select **New run** if a previous run appears.
 Type what should change. For example, try “Only ship paid orders. Hold orders with no payment status.”
-Select **Generate plan**. CodeMap assigns a local ID and looks for the code that handles the request.
+Select **Generate plan**. CodeMap assigns a local ID and proposes files to create or edit.
 It does not create a Linear issue.
 
 Check the file names, the reason for each selection and the proposed tests.
@@ -23,6 +23,21 @@ The planner searches the private copy. It skips unsupported files and files too 
 It ranks files by words in your request. On large projects it sends a limited list of names.
 The proposal shows when the planner saw only part of that list.
 If the match is unclear, add the screen name, action or expected result.
+
+## Start from an empty folder
+
+Enable an empty project folder in Studio. Leave both fields under **Advanced** blank.
+Try “Build a discount calculator that opens in my browser and shows the saving and final price in pounds.”
+Review each **Create** or **Edit** path. Factory creates new folders for approved paths during the build.
+Check any required packages. Factory lists proposed packages and runs tests offline without installing them.
+
+Select **Approve and build**. After review, select **Prepare local draft** and **Download files (.zip)**.
+The ZIP contains the approved source files, including any selected existing files.
+Extract the files into a new folder. Open **index.html** for a standalone browser app.
+Use the patch for changes that also need the original project, plan or tests.
+
+Browser apps can pair JavaScript with HTML and CSS. Factory tests the JavaScript logic in Node.
+Check the screen and controls in a browser. Go and Rust still need project setup files.
 
 ## Start with the example
 
@@ -53,11 +68,11 @@ The standard runner uses the existing named checks. It also looks for Python tes
 It runs the language test command for Go, Rust or Node when a plan includes those cases.
 A missing tool, skipped named check, unreadable result or failed suite prevents a draft.
 
-Open **Advanced** to supply a ticket ID or limit the change to existing files.
+Open **Advanced** to supply a ticket ID or list new and existing files.
 Separate file names with commas. Use one language per request.
 Supplying files skips the automatic search. A ticket ID alone still runs the search.
 For a [prepared plan](codemap-checks.md), link each changed step to cases and individual implementation files.
-The builder can replace only the approved source files. It cannot rename, add or remove implementation files.
+The builder can create or edit only the approved source files. Factory blocks renames and removals.
 Parallel mode assigns one file to each builder, with up to three builders at once. All builders see the same starting code.
 CodeMap combines the edits and checks the combined result before review.
 

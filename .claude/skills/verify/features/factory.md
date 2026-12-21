@@ -30,3 +30,13 @@ Check the active stage before approval and the completed stages after the draft.
 Inspect the phone layout and the desktop layout. Confirm a stale result clears previous progress.
 Scroll to the last line on a phone. Check that Close remains visible.
 Check that the dialog keeps one status announcement outside the refreshed content.
+
+## Start from an empty folder
+
+Enable Factory for an empty sample folder. Open a new run and request a browser calculator.
+Leave the ticket and files blank. Generate the plan. Check each Create label and the proposed tests.
+Check that no implementation file exists before approval. Toggle parallel builds on and off.
+Approve the build and inspect the review. Prepare the draft. Select Download files (.zip).
+Check the archive contains exactly the approved implementation files. Open index.html offline.
+Test a purchase, a half penny, invalid input and recovery on desktop and phone.
+Check the original folder stays empty. Verify an existing ticket still shows Edit and runs successfully.

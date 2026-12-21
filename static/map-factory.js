@@ -54,13 +54,14 @@ const Factory = (() => {
     const linked = selected ? '<section class="fc-linked"><div><small>Selected plan</small><h3>'+esc(selected.ticket)+' · '+esc(selected.title)+
       '</h3></div>'+task('prepare','Inspect plan')+'</section>' : '';
     return '<form><label class="fc-goal" for="fc-goal">What should change?</label>'+
-      '<p>Describe the result. Review the files and tests before the build starts.</p>'+
+      '<p>Start with an empty folder or change an existing project. Review the plan before building.</p>'+
       '<textarea id="fc-goal" name="goal" rows="4" required maxlength="4000" '+
       'placeholder="Only ship paid orders. Hold any order that has no payment status.">'+esc(previous?.goal || '')+'</textarea>'+
       details('Advanced · Ticket ID and files',
         '<label>Ticket ID<input name="ticket" value="'+esc(previous?.entered_ticket || '')+'" placeholder="Create automatically" pattern="[A-Z][A-Z0-9]*-[0-9]+" maxlength="80"></label>'+
-        '<label>Implementation files<input name="files" placeholder="Find automatically"></label>'+
-        '<p>To limit the change, list existing files separated by commas.</p>',!!previous?.entered_ticket)+
+        '<label>Existing files<input name="files" placeholder="Find automatically"></label>'+
+        '<label>New files<input name="create" placeholder="For example, src/app.js"></label>'+
+        '<p>To limit the change, list new or existing files separated by commas.</p>',!!previous?.entered_ticket)+
       '<div class="fc-submit"><p class="fc-disclosure">Claude receives your request, file and function names, and selected code. Leave out private data.</p>'+
       '<button class="primary" type="submit">Generate plan</button></div></form>'+linked;
   }
@@ -88,10 +89,11 @@ const Factory = (() => {
       esc(latest?.statuses?.[i] || 'Proposed')+'</td></tr>').join('');
     return '<section><small>'+(r.approved_at?'Approved scope':'Proposed scope')+
       '</small>'+r.plan.steps.map(s=>'<h3>'+esc(s.title)+'</h3><p>'+esc(s.does || '')+
-      '</p><code>'+esc(s.files.join(' · '))+'</code>').join('')+why+
+      '</p><code>'+esc(s.files.map(f=>(r.create?.includes(f)?'Create ':'Edit ')+f).join(' · '))+'</code>').join('')+why+
+      (r.dependencies?.length?'<p>Required packages · '+esc(r.dependencies.join(', '))+'. Factory runs offline and installs nothing.</p>':'')+
       '<table><thead><tr><th>Input</th><th>Expected</th><th>Result</th></tr></thead><tbody>'+rows+'</tbody></table>'+
       details('Test code',Object.entries(r.tests).map(([file,text])=>'<b>'+esc(file)+'</b>'+code(text)).join(''))+
-      details('Source before the change',Object.entries(r.source).map(([file,text])=>'<b>'+esc(file)+'</b>'+code(text)).join(''))+
+      (Object.keys(r.source).length?details('Source before the change',Object.entries(r.source).map(([file,text])=>'<b>'+esc(file)+'</b>'+code(text)).join('')):'')+
       '</section>';
   }
 
@@ -109,6 +111,8 @@ const Factory = (() => {
         task('approve','Approve and build',true);
     }else if(!r.stale && r.state==='Ready for review'){
       controls=task('draft','Prepare local draft',true);
+    }else if(r.draft && r.create?.length){
+      controls=task('bundle','Download files (.zip)',true);
     }else if(active(r)){
       controls=task('cancel','Cancel run');
     }
@@ -120,6 +124,7 @@ const Factory = (() => {
       '<small>'+esc(r.ticket)+' / '+esc(r.branch || 'Local copy')+'</small><h2>'+esc(headline)+'</h2>'+
       (r.goal!==headline?'<p>'+esc(r.goal)+'</p>':'')+
       (match && match.considered<match.eligible?'<p>The planner considered '+match.considered+' of '+match.eligible+' eligible files.</p>':'')+
+      (r.draft && r.create?.length?'<p>The ZIP contains the approved implementation files.'+(r.create.includes('index.html')?' Unzip it and open index.html.':'')+'</p>':'')+
       (r.draft?details('Pull request draft',code(r.draft)+task('save-draft','Save draft'),true):'')+
       (r.patch?details('Proposed changes',code(r.patch)+task('save-patch','Save patch'),!r.draft):'')+
       (r.reviews.length>1?details('What the first review caught','<p>'+esc(r.reviews[0].summary)+'</p>'):'')+
@@ -187,9 +192,9 @@ const Factory = (() => {
     }
   }
 
-  function download(name, text) {
+  function download(name, text, type='text/plain') {
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+    a.href=URL.createObjectURL(new Blob([text],{type}));
     a.download=name;
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -225,6 +230,7 @@ const Factory = (() => {
       return;
     }
     if(values.ticket)body.ticket=values.ticket;
+    if(values.create.trim())body.create=values.create.split(',').map(v=>v.trim());
     if(values.files.trim())body.files=values.files.split(',').map(v=>v.trim());
     request(body);
   };
@@ -243,12 +249,23 @@ const Factory = (() => {
     if(action==='approve')return request({action,version:r.version,parallel:!!dialog.querySelector('#fc-parallel')?.checked});
     if(action==='draft')return request({action,snapshot:r.snapshot});
     if(action==='cancel')return request({action});
-    if(['save-patch','save-draft','record','evidence'].includes(action)){
+    if(['bundle','save-patch','save-draft','record','evidence'].includes(action)){
       const token=seq;
       try{
-        const response=await fetch(endpoint,{cache:'no-store',headers:{'X-CodeMap':'factory'}});
+        const options={cache:'no-store',headers:{'X-CodeMap':'factory'}};
+        if(action==='bundle'){
+          options.method='POST';
+          options.headers['Content-Type']='application/json';
+          options.body=JSON.stringify({action,id:r.id,snapshot:r.snapshot});
+        }
+        const response=await fetch(endpoint,options);
         const latest=await response.json();
         if(token!==seq || !dialog.open)return;
+        if(action==='bundle'){
+          if(!response.ok || !latest.bundle)throw Error(latest.error || 'Cannot verify the current files.');
+          const bytes=Uint8Array.from(atob(latest.bundle),c=>c.charCodeAt(0));
+          return download(r.ticket+'.zip',bytes,'application/zip');
+        }
         if(!response.ok || !latest.enabled)throw Error('Cannot verify the current files.');
         if(latest.run?.id!==r.id || latest.run?.state!==r.state || latest.run?.stale!==r.stale){
           data=latest;render();return;

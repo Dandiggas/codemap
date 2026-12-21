@@ -71,6 +71,7 @@ async function verify(engine,execute){
     await p.getByText('Test code',{exact:true}).click();
     assert.match(await p.innerText('#factory'),/test_pending/);
     await p.getByText('Test code',{exact:true}).click();
+    assert.match(await p.innerText('#factory'),/Edit fulfilment\.py/);
     await p.getByText('Source before the change',{exact:true}).click();
     await p.getByText('Source before the change',{exact:true}).click();
     await p.locator('#factory').evaluate(el=>el.scrollTop=0);
@@ -117,7 +118,7 @@ async function verify(engine,execute){
       fs.appendFileSync(source,'\n# source changed\n');
       await job('close');
       await p.click('#factory-open');
-      await p.getByText('Files changed',{exact:true}).waitFor();
+      await p.locator('.fc-state').getByText('Files changed',{exact:true}).waitFor();
       assert.equal(await p.locator('[data-job=save-draft]').count(),0);
       fs.writeFileSync(source,before);
     }
@@ -154,7 +155,12 @@ async function verify(engine,execute){
     assert.ok(await p.locator('#factory input[name=ticket]').isVisible());
     await p.fill('#factory input[name=ticket]','ORD-2');
     await p.fill('#factory input[name=files]','fulfilment.py');
+    await p.fill('#factory input[name=create]','src/new.py');
     await shot('advanced-'+engine.name());
+    await p.fill('#factory input[name=create]','app.py');
+    await p.click('#factory button[type=submit]');
+    await p.locator('.fc-error',{hasText:'already in use'}).waitFor();
+    await p.fill('#factory input[name=create]','');
     await p.setViewportSize(viewport);
     if(execute){
       await p.click('#factory button[type=submit]');

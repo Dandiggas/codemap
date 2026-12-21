@@ -523,3 +523,202 @@ def test_combined_files_over_budget_stop_before_source_request(
     run = wait_for_run(f, shop)
     assert run["state"] == "Blocked" and "smaller change" in run["message"]
     assert len(calls) == 1 and "candidates" in calls[0]
+
+
+@pytest.mark.parametrize("web", [False, True])
+def test_build_from_empty_folder(shop, factory_shop, monkeypatch, web):
+    import base64
+    import io
+    import zipfile
+
+    f = factory_shop
+    empty = shop.parent / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("CODEMAP_FACTORY_REPOS", str(empty))
+    name = "src/discount.py"
+    code = "def saving(price): return price // 2\n"
+    files = {name: code}
+    tests = "from src.discount import saving\ndef test_even(): assert saving(4)==2\ndef test_odd(): assert saving(3)==1\n"
+    if web:
+        name = "src/app.js"
+        files = {
+            name: "module.exports = {saving: p => Math.floor(p / 2)};\n",
+            "index.html": '<script src="src/app.js"></script>\n',
+            "style.css": "body { color: black; }\n",
+        }
+        tests = """import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import app from '../src/app.js';
+test('test_even', () => assert.equal(app.saving(4), 2));
+test('test_odd', () => assert.equal(app.saving(3), 1));
+"""
+    roles = []
+
+    def ask(role, instructions, packet, stop):
+        roles.append(role)
+        if "candidates" in packet:
+            assert packet["candidates"] == {}
+            return dict(files=[], create=list(files), reason="Add the calculator."), {}
+        if role == "Plan":
+            assert packet["create"] == list(files) and packet["files"] == {}
+            return dict(
+                title="Half price",
+                step="Calculate savings",
+                does="Halve the price",
+                payload="pence to saving",
+                tests=tests,
+                cases=[
+                    dict(test="test_even", input="4", expected="2"),
+                    dict(test="test_odd", input="3", expected="1"),
+                ],
+            ), {}
+        if role == "Build":
+            return dict(files=files), {}
+        return dict(verdict="pass", summary="Matches", findings=[]), {}
+
+    monkeypatch.setattr(f.runner, "ask", ask)
+    monkeypatch.setattr(
+        f.runner,
+        "checks",
+        lambda *args: dict(statuses=["passed"] * 2, issues=[], suites=0),
+    )
+    f.action(empty, dict(action="prepare", goal="Halve the price"))
+    r = wait_for_run(f, empty)
+    assert r["state"] == "Awaiting approval", r["message"]
+    assert roles == ["Plan", "Plan"] and r["source"] == {}
+    candidate = f.folder(empty) / r["id"] / "candidate"
+    assert not (candidate / "src").exists()
+    f.action(empty, dict(action="approve", id=r["id"], version=r["version"]))
+    r = wait_for_run(f, empty)
+    assert r["state"] == "Ready for review", r["message"]
+    assert r["replayed"] and "--- /dev/null\n+++ b/" + name in r["patch"]
+    assert (candidate / name).read_text() == files[name]
+    if web and shutil.which("node"):
+        subprocess.run(
+            ["node", "--test", *candidate.glob("tests/*.mjs")],
+            cwd=candidate,
+            check=True,
+        )
+    f.action(empty, dict(action="draft", id=r["id"], snapshot=r["snapshot"]))
+    r = f.status(empty)["run"]
+    assert "bundle" not in r
+    request = dict(action="bundle", id=r["id"], snapshot=r["snapshot"])
+    result = f.action(empty, request)
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(result["bundle"]))) as archive:
+        assert {n: archive.read(n).decode() for n in archive.namelist()} == files
+    assert not list(empty.iterdir())
+    (empty / "src").symlink_to(shop, target_is_directory=True)
+    with pytest.raises(ValueError, match="changed"):
+        f.action(empty, request)
+
+
+def test_mix_new_and_existing_files(factory_shop, shop):
+    f = factory_shop
+    files = ["app.py", "src/rules.py"]
+    r = f.new_run(
+        shop, dict(goal="Add rules", files=["app.py"], create=["src/rules.py"])
+    )
+    assert r["create"] == ["src/rules.py"]
+    info = f.scope.inputs(shop, r["ticket"], files, create=r["create"])
+    assert list(info["source"]) == ["app.py"]
+    assert info["files"] == files
+    with pytest.raises(ValueError, match="omitted"):
+        f.build(
+            r | info | dict(parallel=False),
+            lambda *args: dict(files={"app.py": "pass"}),
+            [],
+            info["source"],
+        )
+    (shop / "src").mkdir()
+    (shop / "src/rules.py").write_text("pass")
+    with pytest.raises(ValueError, match="already in use"):
+        f.scope.check_new_paths(shop, r)
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["foo.py", "Foo.py"],
+        ["file.py", "file.py/sub.py"],
+        ["app.py"],
+        ["app.py/x.py"],
+        ["secret.py"],
+        ["../bad.py"],
+        ["tests/fake.py"],
+        [".git/hidden.py"],
+        ["vendor/new.py"],
+        ["src/bad.py"],
+        ["nested/bad.py"],
+        ["index.html"],
+        ["script.sh"],
+        ["a.js", "b.py"],
+    ],
+)
+def test_unavailable_new_paths(shop, factory_shop, paths):
+    (shop / "src").symlink_to(shop.parent, target_is_directory=True)
+    (shop / "nested").symlink_to(shop.parent / "missing", target_is_directory=True)
+    with pytest.raises(ValueError):
+        factory_shop.scope.inputs(shop, "EX-9", paths, create=paths)
+
+
+def test_web_plan_and_packages(shop, factory_shop):
+    from sources import factory_discovery
+
+    run = dict(goal="Create a web app")
+    names = ["index.html", "styles/site.css", "app.js"]
+    answer = dict(
+        files=[], create=names, dependencies=["example@1.2.0"], reason="New page"
+    )
+    assert factory_discovery.select(shop, run, lambda *a: answer) == names
+    assert run["dependencies"] == ["example@1.2.0"]
+    assert (
+        factory_shop.scope.test_target(shop, "EX-9", names)[0] == "tests/ex_9.test.mjs"
+    )
+    assert factory_shop.scope.inputs(shop, "EX-9", names, create=names)["source"] == {}
+
+
+@pytest.mark.parametrize("attr", ["id", "name"])
+def test_browser_controls_cannot_mask_form_actions(attr):
+    from sources.factory_agents import browser_issues
+
+    page = f'<form><button type="button" {attr}="reset">Clear</button></form>'
+    files = {"index.html": page, "app.js": "clear.onclick = () => form.reset();"}
+    assert "reset" in browser_issues(files)[0]
+    files["index.html"] = page.replace("reset", "clear-price")
+    assert browser_issues(files) == []
+
+
+def test_pending_exempts_only_named_paths(shop):
+    plan = shop / "changes/plans/ORD-1.json"
+    data = json.loads(plan.read_text())
+    step = next(s for s in data["steps"] if "fulfilment.py" in s["files"])
+    step["files"].append("new.py")
+    plan.write_text(json.dumps(data))
+    assert not map_checks.snapshot(shop, "ORD-1")["complete"]
+    assert map_checks.snapshot(shop, "ORD-1", pending=["new.py"])["complete"]
+    assert not map_checks.snapshot(shop, "ORD-1", pending=["new.py", "app.py"])[
+        "complete"
+    ]
+    (shop / "fulfilment.py").rename(shop / "moved.py")
+    assert not map_checks.snapshot(shop, "ORD-1", pending=["new.py"])["complete"]
+
+
+def test_manual_create_is_explicit(shop, factory_shop):
+    with pytest.raises(ValueError, match="Missing"):
+        factory_shop.new_run(shop, dict(goal="fix typo", files=["appp.py"]))
+    r = factory_shop.new_run(shop, dict(goal="Add a rule", create=["src/new.py"]))
+    assert not r["discover"] and r["targets"] == r["create"] == ["src/new.py"]
+
+
+def test_unrelated_reset_is_allowed():
+    from sources.factory_agents import browser_issues
+
+    assert not browser_issues(
+        {"index.html": '<button id="reset">Reset</button>', "app.js": "editor.reset()"}
+    )
+    assert not browser_issues(
+        {
+            "index.html": '<form><button id="reset">Reset</button></form>',
+            "style.css": "/* .reset() */",
+        }
+    )

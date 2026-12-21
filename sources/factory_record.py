@@ -8,9 +8,13 @@ from sources import changes, map_checks
 def write_record(repo, root, run, candidate):
     day = datetime.now(timezone.utc).date().isoformat()
     files = [
-        dict(path=name, change="modified", reason="Implement the approved rule.")
+        dict(
+            path=name,
+            change="modified" if name in run["source"] else "added",
+            reason="Implement the approved rule.",
+        )
         for name in candidate
-        if candidate[name] != run["source"][name]
+        if candidate[name] != run["source"].get(name)
     ]
     files.extend(
         dict(path=name, change="added", reason="Record the plan, cases or test code.")
