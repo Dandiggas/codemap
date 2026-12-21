@@ -103,5 +103,6 @@ The closest registered folder wins. Register each separate checkout explicitly.
 
 ## From a ticket to a reviewed patch
 
-Open **Factory** for a local plan, agent edits, offline Docker checks and independent review.
+Choose a project and open **Factory**. Describe a change and select **Generate plan**.
+CodeMap finds the files and proposes tests. You approve the plan before agents build and review the change.
 Enable each project explicitly. [Run the orders example and inspect the draft](docs/factory.md).

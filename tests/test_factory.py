@@ -105,6 +105,7 @@ def factory_shop(shop, monkeypatch):
     from sources import factory
 
     from unittest.mock import Mock
+
     monkeypatch.setenv("CODEMAP_FACTORY_REPOS", str(shop))
     baseline = dict(image="sha256:" + "a" * 64, setup=[], issues=[], suites=0)
     monkeypatch.setattr(factory.runner, "preflight", Mock(return_value=baseline))
@@ -383,3 +384,142 @@ def test_container_supports_native_test_binaries(monkeypatch, tmp_path):
     assert "exec" in seen[seen.index("--tmpfs") + 1].split(",")
     assert seen[seen.index("--network") + 1] == "none"
     assert "--read-only" in seen and "readonly" in seen[seen.index("--mount") + 1]
+
+
+def test_goal_only_uses_copy_then_waits_for_approval(shop, factory_shop, monkeypatch):
+    f = factory_shop
+    (shop / "secrets.py").write_text("def secret_value(): pass")
+    (shop / "docs.txt").write_text("irrelevant")
+    calls = []
+
+    def ask(role, instructions, packet, stop):
+        calls.append((role, packet))
+        if "candidates" in packet:
+            return {"files": ["fulfilment.py"], "reason": "release checks status."}, {}
+        return dict(
+            title="Only paid orders ship",
+            step="Check payment",
+            does="Release only paid orders",
+            payload="paid -> True",
+            tests="def test_paid(): pass\ndef test_pending(): pass\n",
+            cases=[
+                dict(test="test_paid", input="Paid", expected="Yes"),
+                dict(test="test_pending", input="Pending", expected="No"),
+            ],
+        ), {}
+
+    monkeypatch.setattr(f.runner, "ask", ask)
+    f.action(shop, dict(action="prepare", goal="Only ship paid orders"))
+    run = wait_for_run(f, shop)
+    assert run["state"] == "Awaiting approval", run["message"]
+    assert map_checks.TICKET.fullmatch(run["ticket"])
+    assert run["files"] == ["fulfilment.py"]
+    assert run["discovery"]["reason"] == "release checks status."
+    assert [c[0] for c in calls] == ["Plan", "Plan"]
+    index = calls[0][1]["candidates"]
+    assert set(index) == {"app.py", "fulfilment.py"}
+    assert "release" in index["fulfilment.py"]
+    assert "pending" not in str(index).lower()
+    assert list(calls[1][1]["files"]) == ["fulfilment.py"]
+    assert not f.runner.preflight.called
+    assert not (shop / f"changes/plans/{run['ticket']}.json").exists()
+    assert (shop / "fulfilment.py").read_bytes() == (LAB / "fulfilment.py").read_bytes()
+    (shop / "app.py").write_text("# changed")
+    with pytest.raises(ValueError, match="changed"):
+        f.action(shop, dict(action="approve", id=run["id"], version=run["version"]))
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [],
+        ["missing.py"],
+        ["../app.py"],
+        ["tests/foo.py"],
+        ["secret.py"],
+        ["app.py", "app.py"],
+        ["app.py", "other.go"],
+        [None],
+        "app.py",
+    ],
+)
+def test_discovery_blocks_invalid_selection(shop, factory_shop, monkeypatch, files):
+    f = factory_shop
+    (shop / "other.go").write_text("package main")
+    (shop / "secret.py").write_text("pass")
+    calls = []
+
+    def ask(role, instructions, packet, stop):
+        calls.append(role)
+        return dict(files=files, reason="Uncertain"), {}
+
+    monkeypatch.setattr(f.runner, "ask", ask)
+    f.action(shop, dict(action="prepare", ticket="EX-5", goal="Only ship paid orders"))
+    run = wait_for_run(f, shop)
+    assert run["state"] == "Blocked"
+    assert calls == ["Plan"]
+    assert "source" not in run and not f.runner.preflight.called
+
+
+def test_missing_goal_never_starts_discovery(shop, factory_shop):
+    for goal in (" ", None, "x" * 4001):
+        with pytest.raises(ValueError):
+            factory_shop.action(shop, dict(action="prepare", goal=goal))
+    assert factory_shop.status(shop)["run"] is None
+
+
+def test_generated_ids_and_manual_targets(shop, factory_shop):
+    f = factory_shop
+    payload = dict(goal="Only ship paid orders", files=["fulfilment.py"])
+    one, two = f.new_run(shop, payload), f.new_run(shop, payload)
+    assert one["ticket"] != two["ticket"]
+    assert one["targets"] == ["fulfilment.py"]
+    assert f.new_run(shop, dict(ticket="ORD-1"))["goal"] == "Only ship paid orders"
+    with pytest.raises(ValueError):
+        f.new_run(shop, dict(ticket="ORD-1", goal="Replace the existing plan"))
+
+
+def test_partial_search_on_unclear_request(shop, factory_shop, monkeypatch):
+    from sources import factory_discovery
+
+    monkeypatch.setattr(factory_discovery, "OUTLINE_LIMIT", 42)
+    (shop / "big.py").write_text("x" * 90000)
+    f = factory_shop
+    monkeypatch.setattr(
+        f.runner, "ask", lambda *args: ({"files": [], "reason": "Which screen?"}, {})
+    )
+    f.action(shop, dict(action="prepare", goal="Change release", ticket="ORD-42"))
+    run = wait_for_run(f, shop)
+    assert run["state"] == "Blocked" and "Which screen?" in run["message"]
+    assert run["discovery"] == {"eligible": 2, "considered": 1}
+    assert run["ticket"] == "ORD-42" and run["entered_ticket"] == "ORD-42"
+
+
+def test_unsupported_rule_never_reaches_build(shop, factory_shop, monkeypatch):
+    f = factory_shop
+    monkeypatch.setattr(
+        f.runner, "ask", lambda *args: ({"blocked": "This file only reads orders."}, {})
+    )
+    f.action(shop, dict(action="prepare", goal="Change shipping", files=["app.py"]))
+    run = wait_for_run(f, shop)
+    assert run["state"] == "Blocked" and "only reads" in run["message"]
+    assert not f.runner.preflight.called
+
+
+def test_combined_files_over_budget_stop_before_source_request(
+    shop, factory_shop, monkeypatch
+):
+    f = factory_shop
+    for name in ("app.py", "fulfilment.py"):
+        (shop / name).write_text("x" * 45000)
+    calls = []
+
+    def ask(role, instructions, packet, stop):
+        calls.append(packet)
+        return dict(files=["app.py", "fulfilment.py"], reason="Both handle orders"), {}
+
+    monkeypatch.setattr(f.runner, "ask", ask)
+    f.action(shop, dict(action="prepare", goal="Ship orders"))
+    run = wait_for_run(f, shop)
+    assert run["state"] == "Blocked" and "smaller change" in run["message"]
+    assert len(calls) == 1 and "candidates" in calls[0]

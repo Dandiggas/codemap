@@ -3,6 +3,27 @@
 Factory works on a private copy. It prepares a patch and a pull request draft for your review.
 Your original folder stays unchanged. Publishing, merging and deployment remain manual.
 
+## Describe a change
+
+Choose a project in Studio. Open **Factory**. Select **New run** if a previous run appears.
+Type what should change. For example, try “Only ship paid orders. Hold orders with no payment status.”
+Select **Generate plan**. CodeMap assigns a local ID and looks for the code that handles the request.
+It does not create a Linear issue.
+
+Check the file names, the reason for each selection and the proposed tests.
+Use **Edit request** to clarify the rule. Select **Approve and build** when the plan is right.
+Review the result before you prepare a local draft.
+
+Only projects you enable for Factory support this flow.
+Planning sends the request, eligible file names and code names to Claude.
+Claude receives the selected source files to write the plan before you approve the build.
+Use a project that you can share. Keep private data out of the request and source.
+
+The planner searches the private copy. It skips unsupported files and files too large for one request.
+It ranks files by words in your request. On large projects it sends a limited list of names.
+The proposal shows when the planner saw only part of that list.
+If the match is unclear, add the screen name, action or expected result.
+
 ## Start with the example
 
 Install the Studio requirements from the [README](../README.md).
@@ -32,8 +53,9 @@ The standard runner uses the existing named checks. It also looks for Python tes
 It runs the language test command for Go, Rust or Node when a plan includes those cases.
 A missing tool, skipped named check, unreadable result or failed suite prevents a draft.
 
-Select **New run** to change tickets. Enter a ticket ID, the expected behaviour and a comma-separated list of existing files in one language.
-**Generate plan** sends the rule and named source to Claude. Inspect the proposed tests before approval.
+Open **Advanced** to supply a ticket ID or limit the change to existing files.
+Separate file names with commas. Use one language per request.
+Supplying files skips the automatic search. A ticket ID alone still runs the search.
 For a [prepared plan](codemap-checks.md), link each changed step to cases and individual implementation files.
 The builder can replace only the approved source files. It cannot rename, add or remove implementation files.
 Parallel mode assigns one file to each builder, with up to three builders at once. All builders see the same starting code.

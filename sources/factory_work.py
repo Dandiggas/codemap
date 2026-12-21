@@ -3,7 +3,7 @@
 import threading
 import time
 
-from sources import factory_agents, factory_patch, factory_record
+from sources import factory_agents, factory_discovery, factory_patch, factory_record
 from sources import (
     factory_runner as runner,
     factory_scope as scope,
@@ -47,6 +47,10 @@ class Worker:
         run["branch"] = map_store.branch(repo)
         run["omitted"] = []
         run["base"] = scope.freeze(repo, copy, omitted=run["omitted"])
+        if run["discover"]:
+            self.step("Planning", "Finding the files that handle your request.")
+            run["targets"] = factory_discovery.select(copy, run, self.ask)
+            self.step("Planning", "Reading the selected files and preparing tests.")
         run.update(scope.inputs(copy, run["ticket"], run["targets"]))
         if not run["plan"]:
             factory_agents.propose(run, copy, self.ask)

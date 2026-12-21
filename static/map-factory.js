@@ -15,17 +15,22 @@ const Factory = (() => {
   const cost = r => r.agents.some(a=>a.usd == null) ? 'Cost unavailable' :
     '$'+r.agents.reduce((n,a)=>n+a.usd,0).toFixed(3)+' estimated';
   let endpoint, project, data, selected, timer, seq=0;
-  let deepLink = new URLSearchParams(location.search).get('factory') === '1';
+  let deepLink = new URLSearchParams(location.search).get('factory');
+  let startFresh = deepLink === 'new';
 
-  function form() {
+  function form(previous) {
     const linked = selected ? '<section><small>Selected plan</small><h3>'+esc(selected.ticket)+' · '+esc(selected.title)+
-      '</h3><p>Read the plan, files and tests before approving a build.</p>'+task('prepare','Inspect plan',true)+'</section>' : '';
-    return linked + '<form><small>New ticket</small>'+
-      '<label>Ticket ID<input name="ticket" placeholder="ORD-2" required pattern="[A-Z][A-Z0-9]*-[0-9]+" maxlength="80"></label>'+
-      '<label>What should happen?<textarea name="goal" rows="3" required maxlength="4000" placeholder="Describe the rule and what must never happen."></textarea></label>'+
-      '<label>Implementation files<input name="files" required placeholder="fulfilment.py, orders.py"></label>'+
-      '<p>Planning sends the ticket, named files and module name to Claude. Leave out secrets and customer data.</p>'+
-      '<button class="primary" type="submit">Generate plan</button></form>';
+      '</h3>'+task('prepare','Inspect plan')+'</section>' : '';
+    return '<form><small>New request</small>'+
+      '<label class="fc-goal">What should change?<textarea name="goal" rows="4" required maxlength="4000" '+
+      'placeholder="Only ship paid orders. Hold any order that has no payment status.">'+esc(previous?.goal || '')+'</textarea></label>'+
+      '<p>CodeMap finds the files and suggests tests. You approve the plan before the build starts.</p>'+
+      details('Advanced · Ticket ID and files',
+        '<label>Ticket ID<input name="ticket" value="'+esc(previous?.entered_ticket || '')+'" placeholder="Create automatically" pattern="[A-Z][A-Z0-9]*-[0-9]+" maxlength="80"></label>'+
+        '<label>Implementation files<input name="files" placeholder="Find automatically"></label>'+
+        '<p>To limit the change, list existing files separated by commas.</p>',!!previous?.entered_ticket)+
+      '<p class="fc-disclosure">Claude receives your request, file and function names, and selected code. Leave out private data.</p>'+
+      '<button class="primary" type="submit">Generate plan</button></form>'+linked;
   }
 
   function timeline(r) {
@@ -42,11 +47,13 @@ const Factory = (() => {
   function proposal(r) {
     if(!r.plan) return '';
     const latest=r.checks.at(-1);
+    const match=r.discovery;
+    const why=match?.reason?'<p><b>Why these files</b> · '+esc(match.reason)+'</p>':'';
     const rows=r.cases.map((c,i)=>'<tr><td>'+esc(c.input)+'</td><td>'+esc(c.expected)+'</td><td>'+
       esc(latest?.statuses?.[i] || 'Proposed')+'</td></tr>').join('');
     return '<section><small>'+(r.approved_at?'Approved scope':'Proposed scope')+
       '</small>'+r.plan.steps.map(s=>'<h3>'+esc(s.title)+'</h3><p>'+esc(s.does || '')+
-      '</p><code>'+esc(s.files.join(' · '))+'</code>').join('')+
+      '</p><code>'+esc(s.files.join(' · '))+'</code>').join('')+why+
       '<table><thead><tr><th>Input</th><th>Expected</th><th>Result</th></tr></thead><tbody>'+rows+'</tbody></table>'+
       details('Test code',Object.entries(r.tests).map(([file,text])=>'<b>'+esc(file)+'</b>'+code(text)).join(''))+
       details('Source before the change',Object.entries(r.source).map(([file,text])=>'<b>'+esc(file)+'</b>'+code(text)).join(''))+
@@ -58,6 +65,7 @@ const Factory = (() => {
     const review = r.reviews.at(-1);
     const log=r.events.map(e=>'<p><code>'+time(e.at)+'</code> &nbsp; <b>'+esc(e.state)+'</b> · '+esc(e.message)+'</p>').join('');
     const check=r.checks.at(-1);
+    const match=r.discovery;
     const stats = (r.attempt?'Attempt '+r.attempt+' of 2 · ':'')+Math.round((r.updated-r.created)*1e1)/10+' s elapsed · '+cost(r);
     let controls='';
     if(!r.stale && r.state==='Awaiting approval'){
@@ -70,9 +78,11 @@ const Factory = (() => {
       controls=task('cancel','Cancel run');
     }
     if(!active(r)) controls += task('new','New run');
+    if(r.discover && ['Blocked','Awaiting approval'].includes(r.state)) controls += task('revise','Edit request');
     return '<small>'+esc(r.ticket)+' / '+esc(r.branch || 'Local copy')+'</small><h2>'+esc(r.plan?.title || r.goal)+'</h2>'+
       (r.goal!==r.plan?.title?'<p>'+esc(r.goal)+'</p>':'')+timeline({state})+'<div class="fc-state" data-state="'+esc(state)+'"><b>'+esc(state)+'</b><p>'+
       esc(r.message)+'</p><span>'+stats+'</span></div>'+
+      (match && match.considered<match.eligible?'<p>The planner considered '+match.considered+' of '+match.eligible+' eligible files.</p>':'')+
       (r.draft?details('Pull request draft',code(r.draft)+task('save-draft','Save draft'),true):'')+
       (r.patch?details('Proposed changes',code(r.patch)+task('save-patch','Save patch'),!r.draft):'')+
       (r.reviews.length>1?details('What the first review caught','<p>'+esc(r.reviews[0].summary)+'</p>'):'')+
@@ -99,7 +109,9 @@ const Factory = (() => {
       return;
     }
     const history=data.history.map(r=>'<p><code>'+time(r.created)+'</code> · '+esc(r.ticket)+' · '+esc(r.state)+' · '+cost(r)+'</p>').join('');
-    show('<div class="fc-root">'+esc(data.checkout)+'</div>'+(data.run?result(data.run):form())+
+    const fresh = startFresh && !active(data.run);
+    startFresh = false;
+    show('<div class="fc-root">'+esc(data.checkout)+'</div>'+(data.run && !fresh?result(data.run):form())+
          (history?details('Recent runs in this folder',history):''));
     button.textContent=active(data.run)?'Factory · Running':'Factory';
   }
@@ -155,17 +167,28 @@ const Factory = (() => {
     if(active(data?.run))timer=setTimeout(()=>request(),1500);
     else seq++;
   };
+  dialog.addEventListener('invalid',e=>{
+    const advanced=e.target.closest('details');
+    if(advanced)advanced.open=true;
+  },true);
   dialog.onsubmit=e=>{
     e.preventDefault();
     const values=Object.fromEntries(new FormData(e.target));
-    request({action:'prepare',...values,files:values.files.split(',').map(v=>v.trim())});
+    const body={action:'prepare',goal:values.goal.trim()};
+    if(!body.goal){
+      dialog.querySelector('.fc-error').textContent='Describe what should change.';
+      return;
+    }
+    if(values.ticket)body.ticket=values.ticket;
+    if(values.files.trim())body.files=values.files.split(',').map(v=>v.trim());
+    request(body);
   };
   dialog.onclick=async e=>{
     const action=e.target.closest('button')?.dataset.job;
     if(!action)return;
     if(action==='close')return dialog.close();
     const r=data.run;
-    if(action==='new')return show(form());
+    if(action==='new' || action==='revise')return show(form(action==='revise'?r:null));
     if(action==='prepare')return request({action,ticket:selected.ticket});
     if(action==='approve')return request({action,version:r.version,parallel:!!dialog.querySelector('#fc-parallel')?.checked});
     if(action==='draft')return request({action,snapshot:r.snapshot});
@@ -193,6 +216,6 @@ const Factory = (() => {
     if(project!==name){
       seq++;clearTimeout(timer);data=null;dialog.close();project=name;button.textContent='Factory';
     }
-    if(deepLink && name){deepLink=false;queueMicrotask(()=>button.click());}
+    if(['1','new'].includes(deepLink) && name){deepLink=null;queueMicrotask(()=>button.click());}
   }};
 })();

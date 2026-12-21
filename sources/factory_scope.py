@@ -12,6 +12,7 @@ from sources import map_checks, map_store
 from sources.factory_snapshot import CODE, SKIP, SENSITIVE, freeze as freeze
 
 ALLOWED = re.compile(r"[a-zA-Z0-9_+@.-]+(?:/[a-zA-Z0-9_+@.-]+)*")
+SOURCE_LIMIT = 85000
 
 
 def validate_files(files):
@@ -69,23 +70,30 @@ def test_target(repo, ticket, files):
     )
 
 
-def inputs(repo, ticket, files=None):
+def validate_ticket(ticket):
     if (
         not isinstance(ticket, str)
         or len(ticket) > 80
         or not map_checks.TICKET.fullmatch(ticket)
     ):
         raise ValueError("Use a ticket like ORD-1.")
+
+
+def check_new_ticket(repo, ticket):
+    validate_ticket(ticket)
+    if (repo / f"changes/plans/{ticket}.json").exists() or (
+        repo / f".codemap/checks/{ticket}.json"
+    ).exists():
+        raise ValueError("That ticket already exists. Open its plan or use another ID.")
+
+
+def inputs(repo, ticket, files=None):
     if files is None:
+        validate_ticket(ticket)
         plan, rows, tests, _ = map_checks.load(repo, ticket)
         files = planned_files(plan, rows, tests)
     else:
-        if (repo / f"changes/plans/{ticket}.json").exists() or (
-            repo / f".codemap/checks/{ticket}.json"
-        ).exists():
-            raise ValueError(
-                "That ticket already exists. Open its plan or use another ID."
-            )
+        check_new_ticket(repo, ticket)
         target, _ = test_target(repo, ticket, files)
         if (repo / target).exists():
             raise ValueError(
@@ -94,8 +102,10 @@ def inputs(repo, ticket, files=None):
         plan, rows, tests = None, [], {}
     validate_files(files)
     source = {name: map_checks.read(repo, name) for name in files}
-    if len(json.dumps([source, tests])) > 85000:
-        raise ValueError("Choose a smaller ticket with less source and test code.")
+    if len(json.dumps([source, tests])) > SOURCE_LIMIT:
+        raise ValueError(
+            "These files exceed the planning limit. Describe a smaller change or select fewer files."
+        )
     return dict(files=files, source=source, plan=plan, cases=rows, tests=tests)
 
 

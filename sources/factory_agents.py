@@ -15,12 +15,16 @@ def propose(run, copy, ask):
     answer = ask(
         "Plan",
         """Propose the smallest change and direct tests using the supplied framework and test path.
-Use existing public functions, no mocks or external services. Return exactly
+Check that these files actually implement the requested behaviour. If they are insufficient,
+return only {"blocked":"what information or files are missing"}. Otherwise use existing public functions,
+no mocks or external services. Write imports relative to the project root. Return exactly
 {"title":"...", "step":"short action under 60 characters","does":"specific rule under 200 characters","payload":"input to output",
 "tests":"complete test file","cases":[{"test":"test_name","input":"...","expected":"..."}]}.
 Write at least one failure case and one success case. Use exact reported names. Do not use parameterized cases.""",
         dict(ticket=run["goal"], files=run["source"], path=test, framework=framework),
     )
+    if "blocked" in answer:
+        raise ValueError(require(answer["blocked"]))
     plan = make_plan(run, answer)
     cases = proposed_cases(answer, test)
     ticket = run["ticket"]

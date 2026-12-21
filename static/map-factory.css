@@ -22,6 +22,11 @@
 #factory button:hover{border-color:var(--accent)}
 #factory button:disabled{opacity:.6}
 #factory label{display:block;font-weight:600;margin:12px 0}
+#factory .fc-goal{font-size:22px;letter-spacing:-.03em;margin:6px 0 10px}
+#factory .fc-goal textarea{margin-top:10px;line-height:1.45;resize:vertical}
+#factory .fc-disclosure{font-size:13px;margin:0 0 14px}
+#factory form details{margin-top:16px}
+#factory :is(textarea,input,summary,button):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #factory :is(input:not([type=checkbox]),textarea){display:block;width:100%;padding:10px;border:1px solid var(--rule-2);border-radius:6px;font:400 16px var(--sans);margin-top:4px;background:white;color:var(--ink)}
 #factory .fc-choice{width:100%;margin:0}
 #factory details{border-top:1px solid var(--rule);padding:12px 0}

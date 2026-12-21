@@ -64,14 +64,25 @@ def start_action(repo, root, run, payload):
 
 
 def new_run(repo, payload):
+    key = uuid.uuid4()
     ticket = payload.get("ticket")
     targets = payload.get("files")
-    packet = scope.inputs(repo, ticket, targets)
-    goal = (
-        require(payload.get("goal")) if targets is not None else packet["plan"]["title"]
-    )
+    if "goal" in payload:
+        goal = require(payload["goal"]).strip()
+        if ticket is None:
+            ticket = f"CM-{key.int % 10**12:012d}"
+        if targets is None:
+            scope.check_new_ticket(repo, ticket)
+        else:
+            scope.inputs(repo, ticket, targets)
+    else:
+        if targets is not None:
+            raise ValueError("Describe what should change.")
+        goal = scope.inputs(repo, ticket)["plan"]["title"]
     run = dict(
-        id=uuid.uuid4().hex,
+        id=key.hex,
+        entered_ticket=payload.get("ticket") if "goal" in payload else None,
+        discover="goal" in payload and targets is None,
         created=time.time(),
         ticket=ticket,
         goal=goal,
