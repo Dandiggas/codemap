@@ -64,6 +64,23 @@ def test_project_and_write_boundaries(service):
     assert service("/api/map/live?kind=observe&project=unknown")[0] == 404
 
 
+def test_factory_motion_is_local_and_supports_seeking(service):
+    def asset(name):
+        path = "/static/" + name
+        blob = (ROOT / "static" / name).read_bytes()
+        assert 0 < len(blob) <= 1024 * 1024
+        assert service(path) == (200, blob)
+        assert service(path, headers={"Origin": "https://example.org"})[0] == 403
+        return path, blob
+
+    asset("factory.webp")
+    url, blob = asset("factory.mp4")
+    assert service(url, headers={"Range": "bytes=0-31"}) == (206, blob[:32])
+    assert service(url, headers={"Range": "bytes=-80"}) == (206, blob[-80:])
+    assert service(url, headers={"Range": f"bytes={len(blob)}-"})[0] == 416
+    assert service("/static/other.mp4")[0] == 404
+
+
 def test_brief_rejects_foreign_host_and_origin(service):
     path = "/api/map/brief?project=orders-web"
     for headers in [{"Host": "other.invalid"}, {"Origin": "https://other.invalid"}, {"Sec-Fetch-Site": "cross-site"}]:

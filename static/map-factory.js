@@ -5,6 +5,38 @@ const Factory = (() => {
   dialog.setAttribute('aria-label', 'Software factory');
   document.body.append(dialog);
   const button = document.querySelector('#factory-open');
+  // Keep the artwork mounted across status updates so playback stays continuous.
+  dialog.innerHTML = '<div class="fc-tools"><button type="button" aria-label="Close" data-job="close">×</button></div>'+
+    '<header><div class="fc-art" aria-hidden="true">'+
+    '<video muted playsinline loop preload="none"></video></div>'+
+    '<div class="fc-brand"><small>CodeMap</small><strong tabindex="-1" autofocus>Factory</strong><span></span></div>'+
+    '<button type="button" data-job="motion" hidden></button></header>'+
+    '<div class="fc-sr" role="status"></div><main></main><p class="fc-error" role="alert"></p>';
+  const panel=dialog.querySelector('main');
+  const announcement=dialog.querySelector('[role=status]');
+  const video=dialog.querySelector('video');
+  const motion=dialog.querySelector('[data-job=motion]');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  let paused=false;
+  function motionLabel(){
+    motion.textContent=video.paused?'▶':'Ⅱ';
+    motion.setAttribute('aria-label', video.paused?'Play animation':'Pause animation');
+  }
+  function syncMotion(){
+    motion.hidden=reduced.matches || !!video.error;
+    video.hidden=motion.hidden;
+    if(!dialog.open || motion.hidden || paused){
+      video.pause();
+      return;
+    }
+    if(!video.hasAttribute('src'))video.src='/static/factory.mp4';
+    video.muted=true;
+    video.play().catch(motionLabel);
+  }
+  video.onplaying=video.onpause=motionLabel;
+  video.onerror=()=>{ motion.hidden=true;video.hidden=true; };
+  reduced.addEventListener('change',syncMotion);
+  motionLabel();
   const active = r => ['Planning','Building','Checking','Reviewing','Correcting'].includes(r?.state);
   const task = (id, text, primary=false) =>
     '<button type="button" data-job="'+id+'" class="'+(primary?'primary':'')+'">'+text+'</button>';
@@ -19,28 +51,31 @@ const Factory = (() => {
   let startFresh = deepLink === 'new';
 
   function form(previous) {
-    const linked = selected ? '<section><small>Selected plan</small><h3>'+esc(selected.ticket)+' · '+esc(selected.title)+
-      '</h3>'+task('prepare','Inspect plan')+'</section>' : '';
-    return '<form><small>New request</small>'+
-      '<label class="fc-goal">What should change?<textarea name="goal" rows="4" required maxlength="4000" '+
-      'placeholder="Only ship paid orders. Hold any order that has no payment status.">'+esc(previous?.goal || '')+'</textarea></label>'+
-      '<p>CodeMap finds the files and suggests tests. You approve the plan before the build starts.</p>'+
+    const linked = selected ? '<section class="fc-linked"><div><small>Selected plan</small><h3>'+esc(selected.ticket)+' · '+esc(selected.title)+
+      '</h3></div>'+task('prepare','Inspect plan')+'</section>' : '';
+    return '<form><label class="fc-goal" for="fc-goal">What should change?</label>'+
+      '<p>Describe the result. Review the files and tests before the build starts.</p>'+
+      '<textarea id="fc-goal" name="goal" rows="4" required maxlength="4000" '+
+      'placeholder="Only ship paid orders. Hold any order that has no payment status.">'+esc(previous?.goal || '')+'</textarea>'+
       details('Advanced · Ticket ID and files',
         '<label>Ticket ID<input name="ticket" value="'+esc(previous?.entered_ticket || '')+'" placeholder="Create automatically" pattern="[A-Z][A-Z0-9]*-[0-9]+" maxlength="80"></label>'+
         '<label>Implementation files<input name="files" placeholder="Find automatically"></label>'+
         '<p>To limit the change, list existing files separated by commas.</p>',!!previous?.entered_ticket)+
-      '<p class="fc-disclosure">Claude receives your request, file and function names, and selected code. Leave out private data.</p>'+
-      '<button class="primary" type="submit">Generate plan</button></form>'+linked;
+      '<div class="fc-submit"><p class="fc-disclosure">Claude receives your request, file and function names, and selected code. Leave out private data.</p>'+
+      '<button class="primary" type="submit">Generate plan</button></div></form>'+linked;
   }
 
   function timeline(r) {
     const phases=['Plan','Build','Check','Review','Draft'];
     const index = {Planning:0,'Awaiting approval':0,Building:1,Correcting:1,Checking:2,Reviewing:3,
                    'Ready for review':3,'Draft prepared':4}[r.state];
-    return '<ol class="fc-track">'+phases.map((name,i)=>{
+    return '<ol class="fc-track" aria-label="Run progress">'+phases.map((name,i)=>{
       const state = i<index || i===index && ['Ready for review','Draft prepared'].includes(r.state)
         ? 'complete' : i===index ? 'current':'';
-      return '<li class="'+state+'">'+name+'</li>';
+      const current=state==='current'?' aria-current="step"':'';
+      const label=state==='complete'?'Complete':'Step '+(i+1);
+      return '<li class="'+state+'"'+current+'><i class="fc-sr">'+label+' </i><span aria-hidden="true">'+
+        (state==='complete'?'✓':'0'+(i+1))+'</span>'+name+'</li>';
     }).join('')+'</ol>';
   }
 
@@ -79,9 +114,11 @@ const Factory = (() => {
     }
     if(!active(r)) controls += task('new','New run');
     if(r.discover && ['Blocked','Awaiting approval'].includes(r.state)) controls += task('revise','Edit request');
-    return '<small>'+esc(r.ticket)+' / '+esc(r.branch || 'Local copy')+'</small><h2>'+esc(r.plan?.title || r.goal)+'</h2>'+
-      (r.goal!==r.plan?.title?'<p>'+esc(r.goal)+'</p>':'')+timeline({state})+'<div class="fc-state" data-state="'+esc(state)+'"><b>'+esc(state)+'</b><p>'+
+    const headline=r.plan?.title || 'Your request';
+    return timeline({state})+'<div class="fc-state" data-state="'+esc(state)+'"><b>'+esc(state)+'</b><p>'+
       esc(r.message)+'</p><span>'+stats+'</span></div>'+
+      '<small>'+esc(r.ticket)+' / '+esc(r.branch || 'Local copy')+'</small><h2>'+esc(headline)+'</h2>'+
+      (r.goal!==headline?'<p>'+esc(r.goal)+'</p>':'')+
       (match && match.considered<match.eligible?'<p>The planner considered '+match.considered+' of '+match.eligible+' eligible files.</p>':'')+
       (r.draft?details('Pull request draft',code(r.draft)+task('save-draft','Save draft'),true):'')+
       (r.patch?details('Proposed changes',code(r.patch)+task('save-patch','Save patch'),!r.draft):'')+
@@ -92,12 +129,20 @@ const Factory = (() => {
       (r.omitted?.length?details('Excluded from the private copy ('+r.omitted.length+')',
         '<p>Tests cannot use these files or folders. A trailing slash excludes the whole folder.</p>'+code(r.omitted.join('\n'))):'')+
       proposal(r)+details('Run history and evidence',log+task('evidence','Save evidence')+(r.record?task('record','Save change record'):''))+
-      '<footer>'+controls+'</footer>';
+      folderDetails()+'<footer>'+controls+'</footer>';
+  }
+
+  function folderDetails(){
+    const history=data.history.map(r=>'<p><code>'+time(r.created)+'</code> · '+esc(r.ticket)+' · '+esc(r.state)+' · '+cost(r)+'</p>').join('');
+    return details('Project folder'+(history?' and recent runs':''),code(data.checkout)+history);
   }
 
   function show(content) {
-    dialog.innerHTML='<header><div><small>CodeMap / '+esc(project)+'</small><strong>Factory</strong></div>'+
-      task('close','Close')+'</header><main>'+content+'</main><p class="fc-error" role="alert"></p>';
+    dialog.querySelector('.fc-brand span').textContent=project;
+    dialog.querySelector('.fc-error').textContent='';
+    panel.innerHTML=content;
+    const state=panel.querySelector('.fc-state')?.dataset.state || '';
+    if(announcement.textContent!==state)announcement.textContent=state;
     dialog.scrollTop=0;
   }
 
@@ -108,11 +153,9 @@ const Factory = (() => {
         '<p>See docs/factory.md for the test image and agent setup.</p>');
       return;
     }
-    const history=data.history.map(r=>'<p><code>'+time(r.created)+'</code> · '+esc(r.ticket)+' · '+esc(r.state)+' · '+cost(r)+'</p>').join('');
     const fresh = startFresh && !active(data.run);
     startFresh = false;
-    show('<div class="fc-root">'+esc(data.checkout)+'</div>'+(data.run && !fresh?result(data.run):form())+
-         (history?details('Recent runs in this folder',history):''));
+    show(data.run && !fresh?result(data.run):form()+folderDetails());
     button.textContent=active(data.run)?'Factory · Running':'Factory';
   }
 
@@ -124,7 +167,7 @@ const Factory = (() => {
       opts.method='POST';
       opts.headers['Content-Type']='application/json';
       opts.body=JSON.stringify({...body,id:data.run?.id || null});
-      dialog.querySelectorAll('button:not([data-job=close])').forEach(b=>b.disabled=true);
+      panel.querySelectorAll('button').forEach(b=>b.disabled=true);
     }
     try{
       const response=await fetch(endpoint,opts);
@@ -160,9 +203,11 @@ const Factory = (() => {
     data=null;
     show('<p>Reading run history…</p>');
     dialog.showModal();
+    syncMotion();
     request();
   };
   dialog.onclose=()=>{
+    video.pause();
     clearTimeout(timer);
     if(active(data?.run))timer=setTimeout(()=>request(),1500);
     else seq++;
@@ -187,8 +232,13 @@ const Factory = (() => {
     const action=e.target.closest('button')?.dataset.job;
     if(!action)return;
     if(action==='close')return dialog.close();
+    if(action==='motion'){
+      paused=!video.paused;
+      syncMotion();
+      return;
+    }
     const r=data.run;
-    if(action==='new' || action==='revise')return show(form(action==='revise'?r:null));
+    if(action==='new' || action==='revise')return show(form(action==='revise'?r:null)+folderDetails());
     if(action==='prepare')return request({action,ticket:selected.ticket});
     if(action==='approve')return request({action,version:r.version,parallel:!!dialog.querySelector('#fc-parallel')?.checked});
     if(action==='draft')return request({action,snapshot:r.snapshot});

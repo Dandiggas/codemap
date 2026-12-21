@@ -21,3 +21,12 @@ Apply the downloaded patch to a fresh copy. Compare its contents with the tested
 Enter an invalid ticket ID and collapse Advanced. Submit and confirm Advanced opens.
 Generate a plan with ORD-42 and no file list. Edit the request and submit again.
 Check that the new proposal still shows ORD-42 and requires fresh approval.
+
+## Motion and progress
+Open Factory with normal motion. Check that the robot moves without sound.
+Pause and resume the clip. Close the dialog and check that playback stops.
+Enable reduced motion. Reopen Factory. Check the still illustration and the numbered stages.
+Check the active stage before approval and the completed stages after the draft.
+Inspect the phone layout and the desktop layout. Confirm a stale result clears previous progress.
+Scroll to the last line on a phone. Check that Close remains visible.
+Check that the dialog keeps one status announcement outside the refreshed content.

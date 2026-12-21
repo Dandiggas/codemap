@@ -225,6 +225,12 @@ def dispatch(method, path, body, headers=None):
             text = map_edges.read_source(Path(__file__).parent, "static/" + name)
             if text is not None:
                 return 200, {"__bytes__": text.encode("utf-8"), "__type__": "text/css; charset=utf-8"}
+        if name in {"factory.webp", "factory.mp4"}:
+            blob = _static_bytes("static/" + name)
+            if blob is not None:
+                if name.endswith(".webp"):
+                    return 200, {"__bytes__": blob, "__type__": "image/webp"}
+                return factory_video(blob, (headers or {}).get("range"))
         if re.fullmatch(r"fonts/[a-z0-9-]+\.woff2", name):
             blob = _static_bytes("static/" + name)
             if blob is not None:
@@ -234,18 +240,18 @@ def dispatch(method, path, body, headers=None):
     return 404, {"error": "Not found."}
 
 
-MAX_FONT_BYTES = 1024 * 1024
+MAX_STATIC_BYTES = 1024 * 1024
 
 
 def _static_bytes(rel):
     """The bytes of one file under static/: a regular file, no link at any
-    hop (map_edges._source_fd), at most MAX_FONT_BYTES; None otherwise."""
+    hop (map_edges._source_fd), at most MAX_STATIC_BYTES; None otherwise."""
     try:
         fd = map_edges._source_fd(Path(__file__).parent, rel)
     except OSError:
         return None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode) or os.fstat(fd).st_size > MAX_FONT_BYTES:
+        if not stat.S_ISREG(os.fstat(fd).st_mode) or os.fstat(fd).st_size > MAX_STATIC_BYTES:
             return None
         chunks = []
         while True:
@@ -285,6 +291,22 @@ def byte_range(header, size):
     if start >= size:
         return "unsatisfiable"
     return start, min(int(last), size - 1) if last else size - 1
+
+
+def factory_video(blob, header):
+    """Serve the bounded, link-checked clip, including browser seek requests."""
+    size = len(blob)
+    headers = {"Accept-Ranges": "bytes"}
+    payload = {"__type__": "video/mp4", "__headers__": headers}
+    requested = byte_range(header, size)
+    if requested == "unsatisfiable":
+        headers["Content-Range"] = f"bytes */{size}"
+        return 416, dict(payload, __bytes__=b"")
+    if requested:
+        start, end = requested
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        return 206, dict(payload, __bytes__=blob[start:end + 1])
+    return 200, dict(payload, __bytes__=blob)
 
 
 CHUNK = 256 * 1024

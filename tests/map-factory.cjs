@@ -30,12 +30,38 @@ async function verify(engine,execute){
     await p.click('#play');
     await p.click('#factory-open');
     await p.waitForSelector('#factory [data-job=prepare], #factory [data-job=new]');
+    const artwork=p.locator('#factory video');
+    const playing=()=>p.waitForFunction(()=>{
+      const video=document.querySelector('#factory video');
+      return !video.paused && video.muted && video.currentTime>0.2;
+    });
+    await playing();
+    await job('motion');
+    assert.ok(await artwork.evaluate(v=>v.paused));
+    await job('motion');
+    await playing();
+    await job('close');
+    await p.waitForFunction(()=>document.querySelector('#factory video').paused);
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await p.click('#factory-open');
+    await p.waitForSelector('#factory [data-job=prepare], #factory [data-job=new]');
+    assert.ok(await artwork.evaluate(v=>v.paused));
+    assert.ok(await p.locator('#factory [data-job=motion]').isHidden());
+    await shot('still-'+engine.name());
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    await playing();
+    const folders=p.locator('#factory summary',{hasText:'Project folder'});
+    await folders.click();
+    assert.ok((await p.innerText('#factory')).includes(sample));
+    await folders.click();
+    console.log(engine.name()+': animated header, pause, resume, close, reduced motion and folder passed');
     if(await p.locator('#factory [data-job=new]').count())await job('new');
     assert.equal(path.basename(sample),'factory-demo');
     fs.writeFileSync(path.join(sample,'secrets.json'),'{}');
     fs.writeFileSync(path.join(sample,'password_reset.py'),'def reset(): pass\n');
     await job('prepare');
     await state('Awaiting approval');
+    assert.match(await p.innerText('.fc-track [aria-current=step]'),/Plan/);
     const exclusions=p.locator('#factory summary').filter({hasText:'Excluded from the private copy'});
     await exclusions.click();
     assert.match(await p.innerText('#factory'),/secrets[.]json/);
@@ -54,6 +80,11 @@ async function verify(engine,execute){
     await p.setViewportSize({width:390,height:844});
     await shot('factory-phone');
     assert.ok(await p.locator('#factory').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await p.locator('#factory').evaluate(el=>el.scrollTop=el.scrollHeight);
+    assert.ok((await p.locator('#factory [data-job=close]').boundingBox()).y>=0);
+    assert.equal(await p.innerText('#factory > [role=status]'),'Awaiting approval');
+    assert.equal(await p.locator('#factory main [role=status]').count(),0);
+    await shot('scrolled-'+engine.name());
     await p.setViewportSize(viewport);
     await job('close');
     await p.click('#factory-open');
@@ -68,6 +99,7 @@ async function verify(engine,execute){
       assert.equal(await p.locator('#factory tbody tr td:last-child',{hasText:'passed'}).count(),4);
       await job('draft');
       await state('Draft prepared');
+      assert.equal(await p.locator('.fc-track li.complete').count(),5);
       await shot('draft');
       for(const [action,summary] of [['save-draft',''],['save-patch','Proposed changes'],['evidence','Run history and evidence'],['record','']]){
         if(summary)await p.getByText(summary,{exact:true}).click();
