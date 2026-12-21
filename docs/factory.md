@@ -3,6 +3,20 @@
 Factory works on a private copy. It prepares a patch and a pull request draft for your review.
 Your original folder stays unchanged. Publishing, merging and deployment remain manual.
 
+## Software Factory architecture
+
+![A request passes through planning, approval, offline tests, independent review and a local draft. One correction can return to the builder.](factory.excalidraw.png)
+
+[Open the editable Excalidraw drawing](factory.excalidraw) or [view the full image](factory.excalidraw.png).
+
+The [Factory panel](../static/map-factory.js) sends your request to the [local service](../server.py) at `/api/map/factory`.
+[Run control](../sources/factory.py) saves each run and permits one active run per project folder.
+The [worker](../sources/factory_work.py) checks for changes to the original files and the private copy.
+
+The [agents](../sources/factory_agents.py) return proposed changes and findings as text.
+The [runner](../sources/factory_runner.py) calls Claude without file or shell tools and runs tests in Docker without network access.
+The [patch check](../sources/factory_patch.py) confirms that a fresh copy matches the tested result.
+
 ## Describe a change
 
 Choose a project in Studio. Open **Factory**. Select **New run** if a previous run appears.
